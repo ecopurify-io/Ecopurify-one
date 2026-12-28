@@ -103,9 +103,9 @@ public class Main extends Activity {
         }
     }
     @Override protected void onActivityResult(int code, int result, Intent data) {
-        if (code == 4) { asking = false; if (result == RESULT_OK) { open = true; uncover(); } return; }
+        if (code == 4) { answered(); if (result == RESULT_OK) { open = true; uncover(); } return; }
         if (code == 5) {
-            asking = false;
+            answered();
             if (result == RESULT_OK) { Alerts.prefs(this).edit().putBoolean("lock", wantLock).apply(); open = true; say(wantLock ? "The app is now locked with your phone's lock" : "App lock is off"); }
             if (web != null) web.evaluateJavascript("window.epLockDone&&epLockDone()", null);
             return;
@@ -138,6 +138,9 @@ public class Main extends Activity {
     void go(Intent i, Uri u) { i.setClipData(ClipData.newRawUri("", u)); i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); try { startActivity(i); } catch (RuntimeException e) { say("No app on this phone can open that"); } }
 
     /* ---------- app lock: the phone's own fingerprint, face or screen lock ---------- */
+    long asked;
+    /** The answer can arrive before or after onStart, so the time is kept to avoid asking twice. */
+    void answered() { asking = false; asked = left = android.os.SystemClock.elapsedRealtime(); }
     boolean secure() { return ((KeyguardManager) getSystemService(KEYGUARD_SERVICE)).isDeviceSecure(); }
     @SuppressWarnings("deprecation") void ask(int code) {
         if (asking) return;
@@ -159,7 +162,7 @@ public class Main extends Activity {
         super.onStart();
         if (!Alerts.prefs(this).getBoolean("lock", false)) return;
         if (open && android.os.SystemClock.elapsedRealtime() - left > 60000 && pick == null && !asking) open = false; // coming back within a minute needs no unlock
-        if (!open) { cover(); ask(4); }
+        if (!open) { cover(); if (asked == 0 || android.os.SystemClock.elapsedRealtime() - asked > 3000) ask(4); }
     }
     @Override protected void onStop() { super.onStop(); if (!asking) left = android.os.SystemClock.elapsedRealtime(); }
 

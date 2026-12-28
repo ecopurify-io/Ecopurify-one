@@ -173,7 +173,7 @@ function login(first, msg = '', u = '') {
 }
 
 /* ---------- business dashboard, inside the app ---------- */
-let bizN = 0, bizAt = 0;
+let bizN = 0, bizAt = 0, bizT = 0;
 const bizBox = $('#biz'), bizMsg = $('#bizmsg');
 function bizShow(on) {
   bizBox.hidden = !on; if (!on) return;
@@ -181,7 +181,7 @@ function bizShow(on) {
   if (!f) { f = document.createElement('iframe'); f.title = 'Business'; f.src = 'business/'; f.allow = 'clipboard-write'; bizBox.append(f); window.epOneHost.state('load'); }
   else setTimeout(() => { try { f.contentWindow.epRefresh && f.contentWindow.epRefresh(); } catch {} }, 0);
 }
-function bizEnd() { const f = $('iframe', bizBox); if (f) { try { f.contentWindow.epOneOut(); } catch {} f.remove(); } bizBox.hidden = true; bizN = bizAt = 0; try { sessionStorage.removeItem('ep-one-token'); } catch {} }
+function bizEnd() { clearTimeout(bizT); const f = $('iframe', bizBox); if (f) { try { f.contentWindow.epOneOut(); } catch {} f.remove(); } bizBox.hidden = true; bizN = bizAt = 0; try { sessionStorage.removeItem('ep-one-token'); } catch {} }
 async function bizCount() { // how many approvals are waiting, shown on the Business tab
   if (!boss() || page === 'biz' || Date.now() - bizAt < 300000) return;
   bizAt = Date.now();
@@ -191,7 +191,8 @@ async function bizCount() { // how many approvals are waiting, shown on the Busi
 function bizBadge(n) { if (n === bizN) return; bizN = n; const b = $('.nav [data-page=biz]'); if (!b) return; let i = $('i', b); if (!n) return i && i.remove(); if (!i) { i = document.createElement('i'); $('svg', b).after(i); } i.textContent = n; }
 window.epOneHost = {
   async pass(password) { const r = await api('biz', password == null ? {} : { password }); return r.ok ? r : { ok: false, message: ERR[r.error] || ERR.failed }; },
-  state(s, m) { bizMsg.hidden = s === 'ready'; bizMsg.innerHTML = s === 'fail' ? `<p>${esc(m)}</p><button class="btn go">Try again</button>` : '<p>Opening Business…</p>'; const b = $('button', bizMsg); if (b) b.onclick = () => { const f = $('iframe', bizBox); try { f.contentWindow.epOneStart(); } catch { f.remove(); bizShow(true); } }; },
+  state(s, m) { clearTimeout(bizT); if (s === 'load') bizT = setTimeout(() => window.epOneHost.state('fail', native ? 'Business is taking too long. Check your internet. If it still does not open, update "Android System WebView" and "Chrome" in Play Store.' : 'Business is taking too long. Check your internet and try again.'), 45000);
+    bizMsg.hidden = s === 'ready'; bizMsg.innerHTML = s === 'fail' ? `<p>${esc(m)}</p><button class="btn go">Try again</button>` : '<p>Opening Business…</p>'; const b = $('button', bizMsg); if (b) b.onclick = () => { const f = $('iframe', bizBox); if (f && f.contentWindow.epOneStart) f.contentWindow.epOneStart(); else { f && f.remove(); bizShow(true); } }; },
   shown: () => page === 'biz' && !document.hidden,
   count: n => bizBadge(n),
   account() { page = 'more'; render(); if (S.me.role === 'Admin') getTeam(); },
