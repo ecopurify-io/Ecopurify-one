@@ -279,3 +279,9 @@ main.page{min-height:calc(100vh - var(--hh) - var(--st));min-height:calc(100dvh 
 #bizold{position:absolute;left:12px;right:12px;bottom:12px;z-index:1;margin:0;padding:10px 14px;border-radius:12px;background:#0d1d3c;color:#fff;font-size:13px;text-align:center}#bizold[hidden]{display:none}
 #upd .sub{margin:0 0 14px}
 #app>.strip{position:sticky;top:calc(var(--hh) + var(--st));z-index:4;padding:9px calc(12px + var(--sr)) 9px calc(12px + var(--sl));background:#eef5fdf2;border-bottom:1px solid #0d2f6612;overscroll-behavior-x:contain}
+#lclock{text-align:center;color:#fff;text-shadow:0 2px 18px #00224d80;user-select:none;-webkit-user-select:none}
+#lclock .t{font:700 clamp(40px,12vw,76px)/1 var(--mont);letter-spacing:1px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#lclock .t small{font-size:.32em;font-weight:600;margin-left:8px;letter-spacing:1px;vertical-align:.9em;opacity:.9}#lclock .t i{font-style:normal;opacity:.75}
+#lclock .d{font:500 15px/1.4 "Open Sans",system-ui,sans-serif;opacity:.95;margin-top:8px;letter-spacing:.4px}
+@media(max-height:620px){#lclock .t{font-size:36px}#lclock .d{font-size:13px;margin-top:3px}.login{gap:12px}}
+@media(max-height:480px){#lclock .t{font-size:24px}#lclock .d{font-size:12px;margin-top:0}.login{gap:6px}}

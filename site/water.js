@@ -1,5 +1,11 @@
 /* The login page's live water, the same as on the business dashboard. */
 window.epWater=L=>{
+// ---------- login: live clock ----------
+const ck=document.createElement('div');ck.id='lclock';ck.setAttribute('aria-hidden','true');ck.innerHTML='<div class="t"><span></span><i>:</i><span></span><i>:</i><span></span><small></small></div><div class="d"></div>';L.prepend(ck);
+const sp=ck.querySelectorAll('span'),put=(e,t)=>{if(e.textContent!==t)e.textContent=t};
+const tick=()=>{if(!L.isConnected)return clearInterval(ci);const d=new Date(),z=n=>String(n).padStart(2,'0'),h=d.getHours();
+ put(sp[0],z(h%12||12));put(sp[1],z(d.getMinutes()));put(sp[2],z(d.getSeconds()));put(ck.querySelector('small'),h<12?'AM':'PM');put(ck.lastChild,d.toLocaleDateString('en-GB',{weekday:'long'})+', '+d.toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'}))};
+const ci=setInterval(tick,1000);tick();
 // ---------- login: live water background ----------
 const cv=document.createElement('canvas');cv.id='lbg';cv.setAttribute('aria-hidden','true');L.prepend(cv);
 const g=cv.getContext('2d'),still=matchMedia('(prefers-reduced-motion:reduce)').matches;let W=0,H=0,R=1,B=[],run=0;
