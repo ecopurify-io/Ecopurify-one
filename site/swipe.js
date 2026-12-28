@@ -11,7 +11,7 @@ window.epSwipe = (doc, o) => {
     const t0 = win.performance.now(), step = t => { const p = Math.min(1, Math.max(0, (t - t0) / ms)); set(from + (to - from) * ease(p)); p < 1 ? win.requestAnimationFrame(step) : ok(); }; win.requestAnimationFrame(step);
   });
   const out3 = p => 1 - Math.pow(1 - p, 3), lin = p => p;
-  const end = () => { if (el) { set(0); el.style.willChange = ''; } st = 0; dir = 0; win.epDrag = false; o.after && o.after(); };
+  const end = () => { if (el) { set(0); el.style.willChange = el.style.opacity = ''; } st = 0; dir = 0; win.epDrag = false; o.after && o.after(); };
   doc.addEventListener('touchstart', e => {
     if (st === 3) return; if (st === 2) { return; } st = 0;
     const p = e.touches[0]; W = win.innerWidth || 1;
@@ -39,6 +39,9 @@ window.epSwipe = (doc, o) => {
     if (e.timeStamp - lt > 90) vx = 0;
     const d = dx < 0 ? 1 : -1, go = e.type === 'touchend' && dx && o.has(d) && (Math.abs(dx) > W * .28 && vx * -d > -.1 || Math.abs(dx) > 18 && vx * -d > .35);
     if (!go) { await slide(dx, 0, Math.min(220, 90 + Math.abs(dx)), out3); return end(); }
+    if (o.side && !o.side()) { // nothing beside it (the document form): change it in place
+      el.style.opacity = .35; await o.go(d); const n = o.el(); if (n !== el) { el.style.transform = el.style.willChange = el.style.opacity = ''; el = n; } if (el) { el.style.opacity = ''; await slide(-d * -W * .18, 0, 170, out3); } return end();
+    }
     const to = -d * W; await slide(dx, to, Math.max(110, Math.min(230, (W - Math.abs(dx)) / Math.max(1.6, Math.abs(vx)))), o.begin ? out3 : lin);
     if (o.close) { o.go(d); return end(); }
     if (o.begin) { await o.go(d); el = o.el(); return end(); } // the next page is already in place

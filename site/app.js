@@ -50,10 +50,10 @@ async function api(action, body = {}) {
 }
 let fail = false, pics = {};
 let tt; const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 3500); };
-const native = window.EcoSales;
+const native = window.EcoSales, full = !!(native && native.info); // full: the APK that holds its own pages (4.0 and newer)
 function tellPhone() { if (!S || !native) return; native.signedIn(S.token, window.API); native.business && native.business(boss() ? window.BIZ_API : ''); }
 function begin(r) { S = { token: r.token, me: r.me }; store.set('session', S); tellPhone(); page = home(); render(); load(true); }
-function signOut() { bizEnd(); S = null; D = { leads: [], statuses: [], people: [] }; J = { jobs: [], techs: [], types: [] }; K = { list: [], products: [] }; askLogin(null); pics = {}; team = openKey = made = edit = null; askedPhone = false; $('#phs') && $('#phs').remove(); askEnd(); stamp = 0;['session', 'data', 'jobs', 'cust', 'stamp'].forEach(k => store.set(k, null)); store.keys().forEach(k => k.indexOf('draft_') === 0 && store.set(k, null)); native && native.signedOut(); render(); }
+function signOut() { bizEnd(); S = null; D = { leads: [], statuses: [], people: [] }; J = { jobs: [], techs: [], types: [] }; K = { list: [], products: [] }; askLogin(null); pics = {}; team = openKey = made = edit = null; askedPhone = false; $('#phs') && $('#phs').remove(); askEnd(); stamp = 0;['session', 'data', 'jobs', 'cust', 'stamp', 'bizdata'].forEach(k => store.set(k, null)); store.keys().forEach(k => k.indexOf('draft_') === 0 && store.set(k, null)); native && native.signedOut(); render(); }
 
 function newMe(me) { // access may have been changed since the last look
   const was = JSON.stringify([S.me.role, S.me.access]), first = !S.me.access; S.me = me; store.set('session', S);
@@ -157,8 +157,8 @@ const P = {
   },
   more() {
     const me = S.me;
-    return `<section class="sec"><h2>${esc(me.name)}</h2><p class="sub">Signed in as ${esc(me.user)}${isAdmin() ? ', master access' : ''}</p></section>${phoneCard()}${isAdmin() ? people() : ''}
-      <p class="sub" style="text-align:center">EcoPurify One, version ${window.APP_VERSION}<br>© 2026 All rights reserved by EcoPurify.<br>Powered by ARZ</p>`;
+    return `<section class="sec"><h2>${esc(me.name)}</h2><p class="sub">Signed in as ${esc(me.user)}${isAdmin() ? ', master access' : ''}</p></section>${updRow()}${phoneCard()}${isAdmin() ? people() : ''}
+      <p class="sub" style="text-align:center">EcoPurify One${full ? ' ' + esc(info().name) : ''}, pages ${window.APP_VERSION}<br>© 2026 All rights reserved by EcoPurify.<br>Powered by ARZ</p>`;
   }
 };
 /* ---------- people: only the master login sees this ---------- */
@@ -181,6 +181,27 @@ function people() {
 }
 const picked = f => [...f.querySelectorAll('[data-acc][aria-checked=true]')].map(b => b.dataset.acc);
 
+/* ---------- new APK versions ---------- */
+const OLDAPK = native && !full ? { name: '4.0', notes: 'Pages open faster and work from the phone itself. Your login and data stay.', old: 1 } : null;
+const info = () => { try { return full ? JSON.parse(native.info()) : {}; } catch { return {}; } };
+const newApk = () => OLDAPK || info().update || null;
+function updRow() {
+  if (!native) return ''; const u = newApk(), i = info();
+  return `<section class="sec" id="upr"><h2>App version</h2><div class="pr"><span><b>${u ? 'Version ' + esc(u.name) + ' is ready' : 'Version ' + esc(i.name || '')}</b><small>${u ? esc(u.notes || '') : 'You have the newest version.'}</small></span>${u ? '<button type="button" class="btn go" data-upd>Update</button>' : '<button type="button" class="btn" data-updcheck>Check</button>'}</div></section>`;
+}
+function updShow() { // once a day until it is installed
+  const u = newApk(); if (!u || !S || $('.sheet') || store.get('updlater') === u.name + today()) return;
+  const el = document.createElement('div'); el.className = 'sheet low'; el.id = 'upd'; el.innerHTML = `<div class="pbox" role="dialog" aria-modal="true" aria-label="New app version"><h2>EcoPurify One ${esc(u.name)} is ready</h2><p class="sub" id="updt">${esc(u.notes || '')}</p><button type="button" class="btn go w" data-upd>Update now</button><button type="button" class="link" data-updno>Later</button></div>`;
+  document.body.append(el);
+}
+window.epApk = (m, done) => { const t = $('#updt'); if (t) t.textContent = m; else if (m) toast(m); document.querySelectorAll('[data-upd]').forEach(b => { b.disabled = !done; }); if (page === 'more' && done && $('#upr')) $('#upr').outerHTML = updRow(); if (!m) updShow(); };
+document.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if ('updno' in t.dataset) { const u = newApk(); store.set('updlater', u ? u.name + today() : null); $('#upd').remove(); }
+  else if ('updcheck' in t.dataset) { t.disabled = true; toast('Checking…'); native.check(); }
+  else if ('upd' in t.dataset) { const u = newApk(); if (!u) return; if (u.old) { location.href = 'EcoPurify-One.apk'; return; } t.disabled = true; native.update(); }
+});
+
 /* ---------- this phone: alerts, location and fingerprint ---------- */
 const lockNow = () => native && native.lockState ? native.lockState() : 'no', geoOk = () => store.get('geo') === 1, phoneReady = () => !native || (geoOk() && (lockNow() === 'on' || lockNow() === 'no'));
 function phoneRows() {
@@ -192,7 +213,7 @@ function phoneRows() {
 let geoBad = false, askedPhone = false;
 const phoneCard = () => native ? `<section class="sec" id="ph"><h2>This phone</h2>${phoneRows()}${lockNow() === 'on' ? '<button type="button" class="link" data-lock="0">Turn off fingerprint or face</button>' : ''}</section>` : '';
 function phoneSetup() { // shown when the app opens until location and fingerprint are on
-  if (!S || !native || askedPhone || phoneReady() || openKey) return; askedPhone = true;
+  if (!S || !native || askedPhone || phoneReady() || openKey || $('.sheet')) return; askedPhone = true;
   const el = document.createElement('div'); el.className = 'sheet mid'; el.id = 'phs'; el.innerHTML = `<div class="pbox" role="dialog" aria-modal="true" aria-labelledby="pht"><h2 id="pht">Set up this phone</h2><div id="phr">${phoneRows()}</div><button type="button" class="link" data-later>Not now</button></div>`;
   document.body.append(el);
 }
@@ -291,7 +312,7 @@ function bizOpen(quiet) {
   else if (bizFail) { const w = f.contentWindow; if (w && w.epOneStart) w.epOneStart(); else { f.remove(); bizFail = false; bizOpen(); } }
   else setTimeout(() => { try { f.contentWindow.epRefresh && f.contentWindow.epRefresh(); } catch {} }, 0);
 }
-function bizEnd() { clearTimeout(bizT); const f = $('iframe', bizBox); if (f) { try { f.contentWindow.epOneOut(); } catch {} f.remove(); } bizBox.classList.add('off'); bizN = bizAt = 0; bizReady = bizFail = false; bizWant = null; BZ = {}; store.set('bizmenu', null); menuOpen = false; try { sessionStorage.removeItem('ep-one-token'); } catch {} }
+function bizEnd() { clearTimeout(bizT); const f = $('iframe', bizBox); if (f) { try { f.contentWindow.epOneOut(); } catch {} f.remove(); } bizBox.classList.add('off'); bizN = bizAt = 0; bizReady = bizFail = false; bizWant = null; BZ = {}; $('#bizold').hidden = true; store.set('bizmenu', null); store.set('bizdata', null); menuOpen = false; try { sessionStorage.removeItem('ep-one-token'); } catch {} }
 async function bizCount(now) { // how many approvals are waiting, shown on the Business tab
   if (!boss() || !now && (page === 'biz' || Date.now() - bizAt < 300000)) return;
   bizAt = Date.now();
@@ -308,7 +329,10 @@ function bizDo() {
 }
 window.epOneHost = {
   can: h => can(HKEY(h)), first: () => { const k = BIZK.find(can); return FIRST[k] || k; }, has: can,
-  async pass() { const r = await api('biz'); return r.ok ? r : { ok: false, message: ERR[r.error] || ERR.failed }; },
+  async pass() { const r = await api('biz'); if (!r.ok && r.error !== 'net') store.set('bizdata', null); return r.ok ? r : { ok: false, net: r.error === 'net', message: ERR[r.error] || ERR.failed }; },
+  // the APK keeps the last figures, encrypted, so Business opens at once while the newest are fetched
+  keep(o) { if (S && full) store.set('bizdata', { u: S.me.user, at: Date.now(), ...o }); }, cached() { const c = S && full && store.get('bizdata'); return c && c.u === S.me.user && c.docs && c.user ? { docs: c.docs, members: c.members, key: c.key, user: c.user } : null; },
+  old(on) { const b = $('#bizold'), c = store.get('bizdata'); b.hidden = !on; if (on) b.textContent = 'No internet. These figures are from ' + (c ? when(c.at) : 'earlier') + '.'; },
   state(s, m) { clearTimeout(bizT); if (s === 'load') bizT = setTimeout(() => window.epOneHost.state('fail', native ? 'Business is taking too long. Check your internet. If it still does not open, update "Android System WebView" and "Chrome" in Play Store.' : 'Business is taking too long. Check your internet and try again.'), 45000);
     bizReady = s === 'ready'; bizFail = s === 'fail'; if (bizReady) setTimeout(bizDo, 0);
     bizMsg.hidden = s === 'ready'; bizMsg.innerHTML = s === 'fail' ? `<p>${esc(m)}</p><button class="btn go">Try again</button>` : '<p>Opening Business…</p>'; const b = $('button', bizMsg); if (b) b.onclick = () => { const f = $('iframe', bizBox); if (f && f.contentWindow.epOneStart) f.contentWindow.epOneStart(); else { f && f.remove(); bizShow(true); } }; },
@@ -650,13 +674,21 @@ app.addEventListener('change', async e => {
 });
 
 /* ---------- staying up to date ---------- */
+// new pages are only put in when nobody is in the middle of something
+const born = Date.now(); let hid = 0;
+const calm = () => !openKey && !$('.sheet') && !edit && !(document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) && (page !== 'biz' || Date.now() - born < 9000 || Date.now() - hid < 5000);
+window.epNew = () => checkVersion();
 async function checkVersion() {
-  try { const v = (await (await fetch('version.txt?' + Date.now(), { cache: 'no-store' })).text()).trim(); if (/^[\w.-]{1,20}$/.test(v) && v !== window.APP_VERSION && !openKey && sessionStorage.tried !== v) { sessionStorage.tried = v; location.replace('./?v=' + v); } } catch {}
+  try { const v = (await (await fetch('version.txt?' + Date.now(), { cache: 'no-store' })).text()).trim(); if (/^[\w.-]{1,20}$/.test(v) && v !== window.APP_VERSION && calm() && sessionStorage.tried !== v) { sessionStorage.tried = v; location.replace('./?v=' + v); } } catch {}
 }
 setInterval(() => { if (!document.hidden) load(); }, 60000);
 setInterval(() => { if (!document.hidden) checkVersion(); }, 600000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { load(); checkVersion(); } });
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+let away = 0; document.addEventListener('visibilitychange', () => { if (document.hidden) { away = Date.now(); return; } if (away && Date.now() - away > 60000) hid = Date.now(); load(); checkVersion(); updShow(); });
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  if (full) navigator.serviceWorker.getRegistrations().then(a => a.forEach(x => x.unregister())).then(() => caches.delete('ep-one')).catch(() => {}); // the APK has the pages itself
+  else navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+updShow();
 tellPhone();
 if (S) page = home();
 render(); if (S) load(!D.leads.length); checkVersion();

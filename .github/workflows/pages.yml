@@ -33,6 +33,8 @@ jobs:
           echo -n "$V" > site/business/version.txt
           echo "one.ecopurify.io" > site/CNAME
           touch site/.nojekyll
+          test "$(sha256sum site/EcoPurify-One.apk | cut -d' ' -f1)" = "$(python3 -c "import json;print(json.load(open('site/apk.json'))['sha256'])")"
+          python3 files.py site
           echo "Version $V"
 
       - uses: actions/configure-pages@v5

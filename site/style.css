@@ -275,3 +275,6 @@ main.page{min-height:calc(100vh - var(--hh) - var(--st));min-height:calc(100dvh 
 .ck{display:flex;gap:11px;align-items:center;margin-top:14px;background:#ffffffb3;border:1px solid #0d2f661f;border-radius:12px;padding:11px 13px}.ck input{width:21px;height:21px;flex:none;accent-color:#0049ac}.ck b{display:block;font-size:13.5px}.ck small{font-size:12px;color:var(--mute)}
 #lgn dl{font-size:15px;margin-bottom:8px}#lgn .btn{margin-top:10px}#lgn dd b{letter-spacing:1px;font-size:17px;-webkit-user-select:all;user-select:all}
 #lead~#toast,body:has(.sheet) #toast{bottom:calc(88px + var(--sb))}
+
+#bizold{position:absolute;left:12px;right:12px;bottom:12px;z-index:1;margin:0;padding:10px 14px;border-radius:12px;background:#0d1d3c;color:#fff;font-size:13px;text-align:center}#bizold[hidden]{display:none}
+#upd .sub{margin:0 0 14px}

@@ -1,0 +1,7 @@
+{
+ "code": 6,
+ "name": "4.0",
+ "minSdk": 24,
+ "notes": "Pages open at once, with no blank screen. Business shows your last figures while it loads the newest. New versions now arrive inside the app.",
+ "sha256": "4604407e5f5eb055289f686361af53a3cff322d6212dbd2bcb9f794723feb6f2"
+}

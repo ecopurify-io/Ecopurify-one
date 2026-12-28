@@ -25,7 +25,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import java.io.File;
 
-/** Shows EcoPurify One from GitHub, so changes there reach every phone without a new APK. */
+/** Shows EcoPurify One from the pages kept inside the phone. See Pages for how they stay up to date. */
 public class Main extends Activity {
     static final String HOME = "https://one.ecopurify.io/";
     WebView web; FrameLayout frame;
@@ -36,9 +36,13 @@ public class Main extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Pages.init(this);
         web = new WebView(this);
+        final WebView mine = web; web.setBackgroundColor(Color.TRANSPARENT);
+        Pages.told = js -> runOnUiThread(() -> { if (web == mine) mine.evaluateJavascript(js, null); });
+        ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient() { @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest r) { return Pages.get(Main.this.getApplicationContext(), r); } });
         final FrameLayout box = new FrameLayout(this);
-        box.setBackgroundColor(Color.WHITE);
+        box.setBackgroundResource(R.drawable.start);
         box.addView(web);
         setContentView(box);
         frame = box;
@@ -78,6 +82,7 @@ public class Main extends Activity {
             }
         });
         web.setWebViewClient(new WebViewClient() {
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return Pages.get(Main.this.getApplicationContext(), r); }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return leave(r.getUrl()); }
             /** The phone may stop the page to free memory. Load it again instead of closing the app; if it stops again at once, say so. */
             @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
@@ -164,6 +169,21 @@ public class Main extends Activity {
         if (open && android.os.SystemClock.elapsedRealtime() - left > 60000 && pick == null && !asking) open = false; // coming back within a minute needs no unlock
         if (!open) { cover(); if (asked == 0 || android.os.SystemClock.elapsedRealtime() - asked > 3000) ask(4); }
     }
+    boolean wantUpdate;
+    /** The first time, Android asks once if EcoPurify One may install its own updates. */
+    void update() {
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            new AlertDialog.Builder(this).setTitle("Allow updates").setMessage("On the next screen turn on \"Allow from this source\" for EcoPurify One, then press back. You do this only once.")
+                .setPositiveButton("Continue", (d, w) -> { wantUpdate = true; try { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))); } catch (RuntimeException e) { say("Open phone settings, Install unknown apps, EcoPurify One"); } })
+                .setNegativeButton("Cancel", (d, w) -> { if (web != null) web.evaluateJavascript("window.epApk&&epApk('Not updated.',true)", null); }).show();
+            return;
+        }
+        Pages.update(this);
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        if (wantUpdate) { wantUpdate = false; if (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls()) Pages.update(this); else if (web != null) web.evaluateJavascript("window.epApk&&epApk('Updates are not allowed yet. Tap Update again.',true)", null); }
+    }
     @Override protected void onStop() { super.onStop(); if (!asking) left = android.os.SystemClock.elapsedRealtime(); }
 
     void offline() {
@@ -174,6 +194,10 @@ public class Main extends Activity {
     @Override public void onBackPressed() { if (web != null && web.canGoBack()) web.goBack(); else super.onBackPressed(); }
 
     class Bridge {
+        /** Version of this APK, of the pages, and a newer APK if there is one. */
+        @JavascriptInterface public String info() { return Pages.info(Main.this); }
+        @JavascriptInterface public void check() { Pages.look(Main.this, true); }
+        @JavascriptInterface public void update() { runOnUiThread(() -> Main.this.update()); }
         @JavascriptInterface public void signedIn(String token, String api) {
             if (!api.startsWith("https://script.google.com/macros/s/")) return;
             Alerts.prefs(Main.this).edit().putString("token", token).putString("api", api).apply();
