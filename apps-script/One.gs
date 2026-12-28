@@ -3,8 +3,8 @@
 const SALES_STATUSES = ['Not responding', 'Declined', 'Follow-up', 'Interested', 'Survey booked', 'Confirmed'];
 const SALES_DAY = 86400000;
 // The buttons the master login can give. The last seven belong to the business dashboard.
-const ONE_KEYS = ['leads', 'jobs', 'reports', 'myjobs', 'biz', 'docs', 'records', 'sales', 'activity', 'petty', 'downloads'];
-const ONE_BIZ = ONE_KEYS.slice(4);
+const ONE_KEYS = ['leads', 'jobs', 'reports', 'myjobs', 'customers', 'biz', 'docs', 'records', 'sales', 'activity', 'petty', 'downloads'];
+const ONE_BIZ = ONE_KEYS.slice(5);
 
 function salesApi_(d) {
   try {
@@ -26,6 +26,8 @@ function salesApi_(d) {
     if (a === 'save' && oneCan_(me, 'leads')) return reply_(salesSave_(me, d));
     if (a === 'history' && oneCan_(me, 'leads')) return reply_(salesHistory_(d));
     if (a === 'job' && oneCan_(me, 'jobs')) return reply_(oneJobSave_(me, d));
+    if (a === 'customers' && oneCan_(me, 'customers')) return reply_(custList_());
+    if (a === 'custSave' && oneCan_(me, 'customers')) return reply_(custSave_(me, d));
     if (a === 'biz' && ONE_BIZ.some(function (k) { return oneCan_(me, k); })) return reply_(onePass_(me));
     if (a === 'team' && me.role === 'Admin') return reply_({ ok: true, team: salesTeam_() });
     if (a === 'teamSave' && me.role === 'Admin') return reply_(salesTeamSave_(me, d));
@@ -263,9 +265,9 @@ function salesHistory_(d) {
 /* ---------- jobs for technicians ---------- */
 const JOB_TYPES = ['Water test', 'Installation', 'Service', 'Repair', 'Delivery'];
 const JOB_HEAD = ['Job no', 'Created', 'Created by', 'Type', 'Status', 'Date', 'Time', 'Technician', 'Customer', 'Phone', 'Address', 'Instructions',
-  'TDS before', 'TDS after', 'Technician notes', 'Started', 'Finished', 'Start location', 'Signed by', 'Photos', 'Lead id', 'Technician login', 'Files', 'Assigned'];
+  'TDS before', 'TDS after', 'Technician notes', 'Started', 'Finished', 'Start location', 'Signed by', 'Photos', 'Lead id', 'Technician login', 'Files', 'Assigned', 'Product', 'Customer ID', 'Unit', 'Filters changed'];
 // What a technician may move a job to, from each status.
-const JOB_NEXT = { 'Assigned': ['On the way', 'Started', 'Problem'], 'On the way': ['Started', 'Problem'], 'Started': ['Completed', 'Problem'], 'Problem': ['On the way', 'Started', 'Completed'], 'Completed': [], 'Cancelled': [] };
+const JOB_NEXT = { 'Requested': [], 'Assigned': ['On the way', 'Started', 'Problem'], 'On the way': ['Started', 'Problem'], 'Started': ['Completed', 'Problem'], 'Problem': ['On the way', 'Started', 'Completed'], 'Completed': [], 'Cancelled': [] };
 
 function onePhone_(v) {
   let n = salesDigits_(v).replace(/^00/, '');
@@ -277,14 +279,18 @@ function oneSheet_(name, head, text) {
   let sh = ss.getSheetByName(name);
   if (!sh) {
     sh = ss.insertSheet(name, ss.getNumSheets());
+    if (sh.getMaxColumns() < head.length) sh.insertColumnsAfter(sh.getMaxColumns(), head.length - sh.getMaxColumns());
     sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold');
     sh.setFrozenRows(1);
     text.forEach(function (a1) { sh.getRange(a1).setNumberFormat('@'); });
   }
+  if (sh.getLastRow() >= sh.getMaxRows() - 5) sh.insertRowsAfter(sh.getMaxRows(), 500); // a new tab has 1000 rows
   return sh;
 }
 function oneJobSheet_() {
   const sh = oneSheet_('Jobs', JOB_HEAD, ['A2:A', 'C2:E', 'G2:L', 'O2:O', 'R2:S', 'U2:W']);
+  if (sh.getMaxColumns() < JOB_HEAD.length) sh.insertColumnsAfter(sh.getMaxColumns(), JOB_HEAD.length - sh.getMaxColumns());
+  if (sh.getRange(1, 28).getValue() === '') sh.getRange(1, 25, 1, 4).setValues([JOB_HEAD.slice(24)]).setFontWeight('bold');
   return sh;
 }
 function oneTechs_() {
@@ -300,23 +306,26 @@ function oneReadJobs_() {
     return { id: String(r[0]), row: i + 2, created: ms(r[1]), by: String(r[2]), type: String(r[3]), status: String(r[4]), date: salesDay_(r[5], tz), time: String(r[6]),
       tech: String(r[7]), name: String(r[8]), phone: String(r[9]), address: String(r[10]), instructions: String(r[11]),
       tdsBefore: r[12] === '' ? '' : Number(r[12]), tdsAfter: r[13] === '' ? '' : Number(r[13]), notes: String(r[14]), started: ms(r[15]), finished: ms(r[16]),
-      startAt: String(r[17]), signedBy: String(r[18]), lead: String(r[20]), user: String(r[21]), files: files, assigned: ms(r[23]) };
+      startAt: String(r[17]), signedBy: String(r[18]), lead: String(r[20]), user: String(r[21]), files: files, assigned: ms(r[23]), product: String(r[24]), cust: String(r[25]), unit: String(r[26]), filters: String(r[27]) === 'Yes' };
   }).filter(function (j) { return j.id; });
 }
 function oneMine_(me, j) { return oneCan_(me, 'jobs') || (oneCan_(me, 'myjobs') && j.user === me.user && j.status !== 'Cancelled'); }
 function oneJob_(me, id) { return oneReadJobs_().filter(function (j) { return j.id === String(id) && oneMine_(me, j); })[0]; }
-function onePublicJob_(me, j, places) {
+function oneNextJob_(all) { const n = all.reduce(function (m, j) { return Math.max(m, Number(j.id.replace(/\D/g, '')) || 0); }, 0) + 1; return 'J-' + ('000' + n).slice(-Math.max(4, String(n).length)); }
+function onePublicJob_(me, j, places, custs) {
   const o = Object.assign({}, j); delete o.row;
   o.files = j.files.map(function (f) { return { id: f.id, kind: f.kind }; });
   o.place = (places || onePlaces_())[onePhone_(j.phone) || j.lead || j.id] || null;
+  const c = (custs || custRead_()).filter(function (x) { return j.cust ? x.id === j.cust : onePhone_(x.phone) && onePhone_(x.phone) === onePhone_(j.phone); })[0];
+  if (c) { o.cust = c.id; o.units = c.units.map(function (u) { return { id: u.id, p: u.p }; }); }
   if (!oneCan_(me, 'jobs')) { delete o.lead; delete o.by; }
   return o;
 }
 function oneJobs_(me) {
   if (!oneCan_(me, 'jobs') && !oneCan_(me, 'myjobs')) return { ok: true, me: me, jobs: [], now: Date.now() };
-  const places = onePlaces_(), old = Date.now() - 30 * SALES_DAY;
+  const places = onePlaces_(), custs = custRead_(), old = Date.now() - 30 * SALES_DAY;
   const jobs = oneReadJobs_().filter(function (j) { return oneMine_(me, j) && (oneCan_(me, 'jobs') || !j.finished || j.finished > old); });
-  const out = { ok: true, me: me, jobs: jobs.map(function (j) { return onePublicJob_(me, j, places); }), now: Date.now() };
+  const out = { ok: true, me: me, jobs: jobs.map(function (j) { return onePublicJob_(me, j, places, custs); }), products: CUST_PRODUCTS, now: Date.now() };
   if (oneCan_(me, 'jobs')) { out.techs = oneTechs_(); out.types = JOB_TYPES; }
   return out;
 }
@@ -356,11 +365,11 @@ function oneJobSave_(me, d) {
     const name = clean_(s.name, 80), phone = onePhone_(s.phone), address = clean_(s.address, 200);
     if (!name) return { ok: false, error: 'name' };
     if (!phone) return { ok: false, error: 'phone' };
-    const v = { 4: s.type, 6: Utilities.parseDate(s.date, tz, 'yyyy-MM-dd'), 7: s.time || '', 8: tech.name, 9: name, 10: '+' + phone, 11: address, 12: clean_(s.instructions, 500), 22: tech.user };
+    const v = { 4: s.type, 6: Utilities.parseDate(s.date, tz, 'yyyy-MM-dd'), 7: s.time || '', 8: tech.name, 9: name, 10: '+' + phone, 11: address, 12: clean_(s.instructions, 500), 22: tech.user, 25: CUST_PRODUCTS.indexOf(s.product) >= 0 ? s.product : '' };
+    if (old && !('product' in s)) delete v[25];
     let id = old && old.id, row = old && old.row;
     if (!old) {
-      const all = oneReadJobs_(), max = all.reduce(function (m, j) { return Math.max(m, Number(j.id.replace(/\D/g, '')) || 0); }, 0);
-      id = 'J-' + ('000' + (max + 1)).slice(-Math.max(4, String(max + 1).length)); row = oneJobSheet_().getLastRow() + 1;
+      id = oneNextJob_(oneReadJobs_()); row = oneJobSheet_().getLastRow() + 1;
       Object.assign(v, { 1: id, 2: now, 3: me.name, 5: 'Assigned', 20: 0, 21: clean_(s.lead, 120), 23: '[]', 24: now });
     } else if (old.user !== tech.user) Object.assign(v, { 5: 'Assigned', 24: now });
     oneWrite_(row, v);
@@ -380,7 +389,13 @@ function oneWork_(me, d) {
       if ((JOB_NEXT[j.status] || []).indexOf(s.status) < 0) return { ok: false, error: 'invalid' };
       v[5] = s.status; log.push(['Job', j.status, s.status]);
       if (s.status === 'Started' && !j.started) v[16] = now;
-      if (s.status === 'Completed') v[17] = now;
+      if (s.status === 'Completed') {
+        v[17] = now;
+        const p = CUST_PRODUCTS.indexOf(s.product) >= 0 ? s.product : j.product;
+        if (j.type === 'Installation') { if (!p) return { ok: false, error: 'product' }; v[25] = p; }
+        if (s.filters) { v[28] = 'Yes'; log.push(['Filters changed', '', 'Yes']); }
+        if (s.unit) v[27] = clean_(s.unit, 20);
+      }
     }
     const tds = { tdsBefore: 13, tdsAfter: 14 };
     for (const f in tds) if (f in s) {
@@ -396,7 +411,9 @@ function oneWork_(me, d) {
     oneLog_(me, j.name, j.id, log);
     if (s.at && s.status === 'Started' && !onePlaces_()[onePhone_(j.phone) || j.lead || j.id]) onePlacePut_(me, onePhone_(j.phone) || j.lead || j.id, j.name, onePoint_(s.at));
     SpreadsheetApp.flush();
-    return { ok: true, job: onePublicJob_(me, oneJob_(me, j.id)) };
+    let login = null;
+    if (s.status === 'Completed') { login = custAfter_(me, oneJob_(me, j.id)); SpreadsheetApp.flush(); }
+    return { ok: true, job: onePublicJob_(me, oneJob_(me, j.id)), login: login };
   } finally { lock.releaseLock(); }
 }
 
@@ -489,6 +506,7 @@ function oneCheck_(me, d) {
   const since = Number(d.since) || Date.now(), items = [], office = oneCan_(me, 'jobs');
   if (office || oneCan_(me, 'myjobs')) oneReadJobs_().filter(function (j) { return oneMine_(me, j); }).forEach(function (j) {
     if (j.user === me.user && j.assigned > since && j.status === 'Assigned') items.push({ at: j.assigned, text: 'New job: ' + j.type + ', ' + j.name + (j.address ? ', ' + j.address : ''), source: 'Job' });
+    if (office && j.status === 'Requested' && j.created > since) items.push({ at: j.created, text: 'Service request: ' + j.name + ', ' + j.instructions, source: 'Job' });
     if (office && j.finished > since) items.push({ at: j.finished, text: 'Job completed: ' + j.name + ' by ' + j.tech, source: 'Job' });
   });
   if (oneCan_(me, 'leads')) salesRead_().forEach(function (l) { if (l.at > since) items.push({ at: l.at, text: 'New lead: ' + l.name + (l.area || l.city ? ', ' + (l.area || l.city) : '') + ' (' + l.source + ')', name: l.name, area: l.area || l.city, source: l.source }); });
