@@ -11,7 +11,7 @@ const I = {
   chat: svg('<path d="M21 11.500a8.500 8.500 0 0 1-12.600 7.400L3 21l2.100-5.400A8.500 8.500 0 1 1 21 11.500z"/>'),
   ref: svg('<path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/>'), back: svg('<path d="m15 5-7 7 7 7"/>'),
   jobs: svg('<path d="M14.500 5.500a4 4 0 0 0-5 5L4 16v4h4l5.500-5.500a4 4 0 0 0 5-5L16 12l-3-1-1-3z"/>'), pin: svg('<path d="M12 21s7-6.500 7-12a7 7 0 0 0-14 0c0 5.500 7 12 7 12z"/><circle cx="12" cy="9" r="2.500"/>'),
-  biz: svg('<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V4h8v3M3 12h18"/>'), cam: svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/>'), done: svg('<path d="m5 12 5 5 9-10"/>'), plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  bell: svg('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>'), biz: svg('<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V4h8v3M3 12h18"/>'), cam: svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/>'), done: svg('<path d="m5 12 5 5 9-10"/>'), plus: svg('<path d="M12 5v14M5 12h14"/>'),
   Facebook: svg('<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M16 8h-1.500A2.500 2.500 0 0 0 12 10.500V21M9 13h6"/>'),
   Instagram: svg('<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17 7h.01"/>'),
   Website: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>')
@@ -59,7 +59,7 @@ async function load(show) {
   D = { leads: r.leads.sort((a, b) => b.at - a.at), statuses: r.statuses || [], people: r.people || [], loaded: Date.now() };
   J = { jobs: j.jobs, techs: j.techs || [], types: j.types || [], loaded: Date.now() };
   S.me = j.me; stamp = Math.max(stamp, 1, ...news.map(n => n.at)); store.set('session', S); store.set('data', D); store.set('jobs', J); store.set('stamp', stamp);
-  native && native.seen(stamp); bizCount();
+  native && native.seen(stamp); bizCount(); if (boss()) setTimeout(() => S && boss() && bizOpen(true), 1500);
   if (fresh.length) toast(fresh.length === 1 ? fresh[0].t : `${fresh.length} new updates`);
   const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
   if (!openKey && !typing) render();
@@ -99,17 +99,19 @@ function jobCard(j) {
     <span class="sub">${esc(j.type)}${j.address ? ' · ' + esc(j.address) : ''}</span><br><span class="sub"><span class="${late ? 'wait' : ''}">${j.date === today() ? 'Today' : day(j.date)}${j.time ? ', ' + clock(j.time) : ''}${late ? ', overdue' : ''}</span>${isTech() ? '' : ' · ' + esc(j.tech)}</span></button>
     ${JOPEN.includes(j.status) ? `<div class="big" style="margin:0"><a class="btn" href="tel:+${n}">${I.call}Call</a><a class="btn" href="${esc(mapTo(j))}" target="_blank" rel="noopener">${I.pin}${j.place ? 'Directions' : 'Find area'}</a></div>` : ''}</article>`;
 }
+const seg = (key, list, v) => `<div class="seg" role="tablist">${list.map(([k, t]) => `<button role="tab" aria-selected="${v === k}" data-${key}="${k}">${t}</button>`).join('')}</div>`;
 const P = {
   jobs() {
     const open = J.jobs.filter(j => JOPEN.includes(j.status) && (jt === '*' || j.user === jt)).sort((a, b) => (a.date + (a.time || '24')) < (b.date + (b.time || '24')) ? -1 : 1);
     const done = J.jobs.filter(j => !JOPEN.includes(j.status) && (jt === '*' || j.user === jt)).sort((a, b) => (b.finished || b.created) - (a.finished || a.created)).slice(0, 100);
     const g = (t, x) => x.length ? `<h2 class="gh">${t} (${x.length})</h2><div class="list">${x.map(jobCard).join('')}</div>` : '', T = today();
     const body = jf === 'open' ? g('Problems', open.filter(j => j.status === 'Problem')) + g('Overdue', open.filter(j => j.status !== 'Problem' && j.date < T)) + g('Today', open.filter(j => j.status !== 'Problem' && j.date === T)) + g('Coming up', open.filter(j => j.status !== 'Problem' && j.date > T)) : done.length ? `<div class="list">${done.map(jobCard).join('')}</div>` : '';
-    return `${isTech() ? '' : `<div class="filters" style="grid-template-columns:1fr 1fr"><select id="jt" aria-label="Filter by technician"><option value="*">All technicians</option>${J.techs.map(x => `<option value="${esc(x.user)}"${jt === x.user ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select><button class="btn go" data-newjob>${I.plus}New job</button></div>`}
-      ${body || `<div class="empty"><strong>${!J.loaded ? fail ? 'Jobs could not load' : 'Loading jobs…' : jf === 'open' ? 'No open jobs' : 'No finished jobs yet'}</strong>${!J.loaded ? '' : jf !== 'open' ? '' : isTech() ? 'New jobs will show here by themselves.' : 'Open a lead and tap "Give to technician", or tap "New job".'}</div>`}`;
+    return `${isTech() ? '' : `<div class="filters two2">${seg('jf', [['open', 'Open'], ['done', 'Finished']], jf)}<select id="jt" aria-label="Filter by technician"><option value="*">All technicians</option>${J.techs.map(x => `<option value="${esc(x.user)}"${jt === x.user ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>`}${isTech() ? seg('jf', [['open', 'Open'], ['done', 'Finished']], jf) : ''}
+      ${body || `<div class="empty"><strong>${!J.loaded ? fail ? 'Jobs could not load' : 'Loading jobs…' : jf === 'open' ? 'No open jobs' : 'No finished jobs yet'}</strong>${!J.loaded ? '' : jf !== 'open' ? '' : isTech() ? 'New jobs will show here by themselves.' : 'Open a lead and tap "Give to technician", or tap the Job button at the top.'}</div>`}`;
   },
   leads() {
-    return `<div class="filters"><input id="q" type="search" placeholder="Search name, phone or area" aria-label="Search leads" value="${esc(q)}">
+    const count = s => D.leads.filter(l => s === 'All' || l.source === s).length;
+    return `${seg('tab', ['All', ...SRC].map(s => [s, `${s}<b>${count(s)}</b>`]), tab)}<div class="filters"><input id="q" type="search" placeholder="Search name, phone or area" aria-label="Search leads" value="${esc(q)}">
       <select id="fs" aria-label="Filter by status"><option value="*">All statuses</option><option value=""${fs === '' ? ' selected' : ''}>New</option>${D.statuses.map(s => `<option${fs === s ? ' selected' : ''}>${s}</option>`).join('')}</select>
       <select id="fp" aria-label="Filter by salesperson"><option value="*">All salespeople</option><option value=""${fp === '' ? ' selected' : ''}>Not assigned</option>${D.people.map(s => `<option${fp === s ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div><div class="list" id="list">${list()}</div>`;
   },
@@ -130,7 +132,7 @@ const P = {
   },
   more() {
     const me = S.me, ad = me.role === 'Admin';
-    return `<section class="sec"><h2>${esc(me.name)}</h2><p class="sub">Signed in as ${esc(me.user)} (${ROLE[me.role]})</p><button class="btn w" id="out" style="margin-top:14px">Sign out</button></section>${lockCard()}
+    return `<section class="sec"><h2>${esc(me.name)}</h2><p class="sub">Signed in as ${esc(me.user)} (${ROLE[me.role]})</p></section>${lockCard()}
       ${ad ? `<section class="sec"><h2>Team</h2>${newCode ? `<div class="note">Give this one-time code to <b>${esc(newCode.user)}</b>. They tap "First time? Use your code" and choose their own password. It works once, for 7 days.<div class="code">${newCode.code}</div>It will not be shown again.</div>` : ''}
         ${team ? team.map(u => `<div class="user" data-u="${esc(u.user)}"><div><b>${esc(u.name)}</b><br><span class="sub">${esc(u.user)}, ${ROLE[u.role]}${!u.active ? ', switched off' : u.ready ? '' : ', no password yet'}</span></div>${u.active ? '<button class="btn" data-t="code">New code</button>' : ''}${u.user === me.user ? '' : `<select class="f" data-role="${esc(u.user)}" aria-label="Access for ${esc(u.name)}">${['Technician', 'Sales', 'Director'].map(x => `<option${x === u.role ? ' selected' : ''}>${x}</option>`).join('')}</select><button class="btn" data-t="${u.active ? 'off' : 'on'}">${u.active ? 'Switch off' : 'Switch on'}</button>`}</div>`).join('') : '<p class="sub">Loading…</p>'}
         <form id="add"><label class="l" for="an">Add a person</label><input class="f" id="an" placeholder="Full name or short name" autocomplete="off"><label class="l" for="au">Username</label><input class="f" id="au" autocapitalize="none" autocomplete="off"><label class="l" for="ar">Access</label><select class="f" id="ar"><option value="Technician">Technician: only their own jobs</option><option value="Sales">Sales: leads and jobs</option><option value="Director">Director: sales, jobs and Business</option></select><button class="btn go w" style="margin-top:14px">Add and get code</button></form></section>` : ''}
@@ -145,24 +147,60 @@ function list() {
 }
 function render() {
   if (!S) return login(false);
-  const count = s => D.leads.filter(l => s === 'All' || l.source === s).length, todo = D.leads.filter(l => !l.status || due(l)).length;
   if (isTech() && page !== 'more') page = 'jobs';
-  const jn = J.jobs.filter(j => isTech() ? j.status === 'Assigned' : j.status === 'Problem').length;
-  const nav = isTech() ? [['jobs', 'My jobs'], ['more', 'Account']] : [['leads', 'Leads'], ['day', 'To do'], ['jobs', 'Jobs'], ['rep', 'Reports'], ...(boss() ? [['biz', 'Business']] : []), ['more', 'Account']];
   if (page === 'biz' && !boss()) page = 'leads';
-  const inBiz = page === 'biz'; bizShow(inBiz);
-  app.innerHTML = `${inBiz ? '' : `<header class="top"><div class="bar"><img src="logo.png" alt="EcoPurify"><span class="sp"></span><button class="icon${busy ? ' spin' : ''}" id="ref" aria-label="Refresh leads">${I.ref}</button></div>
-    ${page === 'jobs' ? `<div class="tabs" role="tablist">${[['open', 'Open'], ['done', 'Finished']].map(([k, x]) => `<button role="tab" aria-selected="${jf === k}" data-jf="${k}">${x}</button>`).join('')}</div>` : page === 'leads' ? `<div class="tabs" role="tablist">${['All', ...SRC].map(s => `<button role="tab" aria-selected="${tab === s}" data-tab="${s}">${s}<b>${count(s)}</b></button>`).join('')}</div>` : `<div style="height:10px"></div>`}</header>
-    <main>${P[page]()}</main>`}
-    <nav class="nav" style="grid-template-columns:repeat(${nav.length},1fr)">${nav.map(([k, t]) => `<button data-page="${k}"${page === k ? ' aria-current="page"' : ''}>${I[k]}${k === 'day' && todo ? `<i>${todo}</i>` : k === 'jobs' && jn ? `<i>${jn}</i>` : k === 'biz' && bizN ? `<i>${bizN}</i>` : ''}${t}</button>`).join('')}</nav>`;
+  const inBiz = page === 'biz'; bizShow(inBiz); document.body.classList.toggle('inbiz', inBiz);
+  app.innerHTML = `${shell()}${inBiz ? '' : `<main class="page">${strip()}${P[page]()}</main>`}`;
+  tidyMenu();
 }
+
+/* ---------- one header and one menu for everything ---------- */
+const GROUP = [['leads', 'Leads'], ['day', 'To do'], ['jobs', 'Jobs'], ['rep', 'Reports']], TITLE = { leads: 'Leads', day: 'To do', jobs: 'Jobs', rep: 'Reports', more: 'Account' };
+const FULL = '<a href="#overview" id="tBiz">Business</a><a href="#documents">Generate Doc</a><a href="#records">Records</a><a href="#sales">Sales</a><a href="#activity">Activity</a><a href="#petty">Petty cash</a><a href="#downloads">Downloads</a>';
+let BZ = store.get('bizmenu') || {}, menuOpen = false;
+const num2 = () => ({ day: D.leads.filter(l => !l.status || due(l)).length, jobs: J.jobs.filter(j => isTech() ? j.status === 'Assigned' : j.status === 'Problem').length });
+function shell() {
+  const c = num2(), all = isTech() ? c.jobs : c.day + c.jobs + (boss() ? bizN : 0), bz = page === 'biz', role = { Admin: 'master access', Director: 'director', Sales: 'sales', Technician: 'technician' }[S.me.role];
+  const item = (k, t, n) => `<button data-page="${k}"${page === k ? ' class="on" aria-current="page"' : ''}>${t}${n ? ` (${n})` : ''}</button>`;
+  return `<header class="top"><div class="bar"><button id="mb" aria-expanded="${menuOpen}" aria-controls="menu" aria-label="Menu"><i></i><span id="mt">${esc(bz ? BZ.title || 'Business' : isTech() && page === 'jobs' ? 'My jobs' : TITLE[page])}</span>${all ? `<b>${all}</b>` : ''}</button>
+      <img src="logo.png" alt="EcoPurify"><span class="a">${boss() ? `<button id="bell" class="${bizN ? 'hot' : ''}" data-do="bell" aria-label="${bizN ? bizN + ' waiting for approval' : 'Approvals'}">${I.bell}${bizN ? `<b>${bizN}</b>` : ''}</button>` : ''}${bz ? `${BZ.sale ? '<button class="p" data-do="sale"><s>Add </s>sale</button>' : ''}${BZ.pay ? '<button data-do="pay"><s>Add </s>payment</button>' : ''}` : `${page === 'jobs' && !isTech() ? '<button class="p" data-newjob><s>New </s>job</button>' : ''}<button class="${busy ? 'spin' : ''}" id="ref" aria-label="Refresh">${I.ref}</button>`}</span></div>
+    <nav id="menu" aria-label="Pages"${menuOpen ? ' class="open"' : ''}><p id="who">${esc(S.me.name)}, ${role}</p>
+      ${isTech() ? item('jobs', 'My jobs', c.jobs) : `<button data-page="leads" id="tLead"${GROUP.some(g => g[0] === page) ? ' class="on"' : ''}>Leads</button>${GROUP.some(g => g[0] === page) ? `<div class="subs">${GROUP.map(([k, t]) => item(k, k === 'leads' ? 'All leads' : t, c[k])).join('')}</div>` : ''}`}
+      ${boss() ? `<div id="tabs">${BZ.html || FULL}</div>` : ''}${item('more', S.me.role === 'Admin' ? 'Account and team' : 'Account')}<button id="out">Log out</button></nav></header>`;
+}
+function tidyMenu() { // outside Business nothing there is marked; the document types show only while making a document
+  const t = $('#tabs'); if (!t) return;
+  if (page !== 'biz') t.querySelectorAll('.on,.son').forEach(e => e.classList.remove('on', 'son'));
+  const sub = $('#sub', t), ds = $('#dsub', t), g = $('a[href="#documents"]', t);
+  if (page !== 'biz' && sub) sub.hidden = true;
+  if (ds) ds.hidden = !(page === 'biz' && g && g.classList.contains('on'));
+}
+function repaint() { const h = $('.top'); if (!h || !S) return; const t = $('#menu').scrollTop; h.outerHTML = shell(); tidyMenu(); $('#menu').scrollTop = t; }
+function openMenu(o) { menuOpen = o; const m = $('#menu'), b = $('#mb'); if (m) { m.classList.toggle('open', o); b.setAttribute('aria-expanded', o); } }
+function strip() { if (isTech() || page === 'more') return ''; const c = num2(); return `<div class="strip" role="navigation" aria-label="Leads pages">${GROUP.map(([k, t]) => `<button data-page="${k}"${page === k ? ' class="on" aria-current="page"' : ''}>${t}${c[k] ? `<b>${c[k]}</b>` : ''}</button>`).join('')}</div>`; }
+function go(p) { openMenu(false); if (p !== 'more') newCode = null; if (p !== page) { page = p; try { history.pushState({ p }, ''); } catch {} } render(); scrollTo(0, 0); if (p === 'more' && S.me.role === 'Admin') getTeam(); }
+document.addEventListener('click', e => { if (menuOpen && !e.target.closest('#menu') && !e.target.closest('#mb')) openMenu(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && menuOpen) { openMenu(false); $('#mb').focus(); } });
+// swipe between the Leads pages, the same way as in Business
+let sx = 0, sy = 0, sT = 0, sOk = false;
+const sideways = el => { for (let e = el; e && e !== document.body; e = e.parentElement) { if (e.scrollWidth > e.clientWidth + 4 && /(auto|scroll)/.test(getComputedStyle(e).overflowX)) return true; } return false; };
+app.addEventListener('touchstart', e => { sOk = false; if (e.touches.length !== 1 || !S || openKey || isTech() || !GROUP.some(g => g[0] === page) || !e.target.closest('.page') || e.target.closest('input,select,textarea') || sideways(e.target)) return; sx = e.touches[0].clientX; sy = e.touches[0].clientY; sT = Date.now(); sOk = true; }, { passive: true });
+app.addEventListener('touchend', e => {
+  if (!sOk) return; sOk = false; const p = e.changedTouches[0], dx = p.clientX - sx, dy = p.clientY - sy;
+  if (Math.abs(dx) < 70 || Math.abs(dx) < 2 * Math.abs(dy) || Date.now() - sT > 800) return;
+  const n = GROUP[GROUP.findIndex(g => g[0] === page) + (dx < 0 ? 1 : -1)]; if (!n) return; go(n[0]);
+  const m = $('.page'); if (m.animate && !matchMedia('(prefers-reduced-motion:reduce)').matches) m.animate([{ transform: `translateX(${dx < 0 ? 48 : -48}px)`, opacity: .35 }, { transform: 'none', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' });
+}, { passive: true });
+
 function login(first, msg = '', u = '') {
+  bizBox.classList.add('off'); document.body.classList.remove('inbiz');
   app.innerHTML = `<div class="login"><form id="login"><img src="logo.png" alt="EcoPurify"><h1>${first ? 'Choose your password' : 'EcoPurify One'}</h1>
     <label class="l" for="lu">Username</label><input class="f" id="lu" autocapitalize="none" autocomplete="username" value="${esc(u)}" required>
     ${first ? '<label class="l" for="lc">One-time code</label><input class="f" id="lc" autocapitalize="characters" autocomplete="off" required>' : ''}
     <label class="l" for="lp">${first ? 'New password (8 or more characters)' : 'Password'}</label><input class="f" id="lp" type="password" autocomplete="${first ? 'new-password' : 'current-password'}" required>
     <p class="err" role="alert">${esc(msg)}</p><button class="btn go w">${first ? 'Save and sign in' : 'Sign in'}</button>
     <button type="button" class="link" id="sw">${first ? 'Back to sign in' : 'First time? Use your code'}</button></form></div>`;
+  window.epWater && epWater($('.login'));
   $('#sw').onclick = () => login(!first, '', $('#lu').value);
   $('#login').onsubmit = async e => {
     e.preventDefault();
@@ -175,27 +213,42 @@ function login(first, msg = '', u = '') {
 /* ---------- business dashboard, inside the app ---------- */
 let bizN = 0, bizAt = 0, bizT = 0;
 const bizBox = $('#biz'), bizMsg = $('#bizmsg');
+let bizReady = false, bizFail = false, bizWant = null;
 function bizShow(on) {
-  bizBox.hidden = !on; if (!on) return;
+  bizBox.classList.toggle('off', !on); if (on) bizOpen();
+}
+function bizOpen(quiet) {
   let f = $('iframe', bizBox);
   if (!f) { f = document.createElement('iframe'); f.title = 'Business'; f.src = 'business/'; f.allow = 'clipboard-write'; bizBox.append(f); window.epOneHost.state('load'); }
+  else if (quiet) return;
+  else if (bizFail) { const w = f.contentWindow; if (w && w.epOneStart) w.epOneStart(); else { f.remove(); bizFail = false; bizOpen(); } }
   else setTimeout(() => { try { f.contentWindow.epRefresh && f.contentWindow.epRefresh(); } catch {} }, 0);
 }
-function bizEnd() { clearTimeout(bizT); const f = $('iframe', bizBox); if (f) { try { f.contentWindow.epOneOut(); } catch {} f.remove(); } bizBox.hidden = true; bizN = bizAt = 0; try { sessionStorage.removeItem('ep-one-token'); } catch {} }
+function bizEnd() { clearTimeout(bizT); const f = $('iframe', bizBox); if (f) { try { f.contentWindow.epOneOut(); } catch {} f.remove(); } bizBox.classList.add('off'); bizN = bizAt = 0; bizReady = bizFail = false; bizWant = null; BZ = {}; store.set('bizmenu', null); menuOpen = false; try { sessionStorage.removeItem('ep-one-token'); } catch {} }
 async function bizCount() { // how many approvals are waiting, shown on the Business tab
   if (!boss() || page === 'biz' || Date.now() - bizAt < 300000) return;
   bizAt = Date.now();
   const p = await api('biz'); if (!p.ok) return;
   try { const r = await (await fetch(window.BIZ_API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'oneAlerts', pass: p.pass }) })).json(); if (r.ok) bizBadge(r.items.length); } catch {}
 }
-function bizBadge(n) { if (n === bizN) return; bizN = n; const b = $('.nav [data-page=biz]'); if (!b) return; let i = $('i', b); if (!n) return i && i.remove(); if (!i) { i = document.createElement('i'); $('svg', b).after(i); } i.textContent = n; }
+function bizBadge(n) { if (n === bizN) return; bizN = n; repaint(); }
+/* what: a page in the dashboard's menu (#records) or a button in its header (bell, sale, pay) */
+function goBiz(what) { bizWant = what; if (page !== 'biz') go('biz'); else openMenu(false); bizDo(); }
+function bizDo() {
+  if (!bizReady || !bizWant) return;
+  const d = $('iframe', bizBox).contentWindow.document, w = bizWant; bizWant = null;
+  const el = d.querySelector(w[0] === '#' ? `#tabs a[href="${w}"]` : { bell: '#bell', sale: '#bSale', pay: '#bPay' }[w]); if (el) el.click();
+}
 window.epOneHost = {
   async pass(password) { const r = await api('biz', password == null ? {} : { password }); return r.ok ? r : { ok: false, message: ERR[r.error] || ERR.failed }; },
   state(s, m) { clearTimeout(bizT); if (s === 'load') bizT = setTimeout(() => window.epOneHost.state('fail', native ? 'Business is taking too long. Check your internet. If it still does not open, update "Android System WebView" and "Chrome" in Play Store.' : 'Business is taking too long. Check your internet and try again.'), 45000);
+    bizReady = s === 'ready'; bizFail = s === 'fail'; if (bizReady) setTimeout(bizDo, 0);
     bizMsg.hidden = s === 'ready'; bizMsg.innerHTML = s === 'fail' ? `<p>${esc(m)}</p><button class="btn go">Try again</button>` : '<p>Opening Business…</p>'; const b = $('button', bizMsg); if (b) b.onclick = () => { const f = $('iframe', bizBox); if (f && f.contentWindow.epOneStart) f.contentWindow.epOneStart(); else { f && f.remove(); bizShow(true); } }; },
   shown: () => page === 'biz' && !document.hidden,
   count: n => bizBadge(n),
-  account() { page = 'more'; render(); if (S.me.role === 'Admin') getTeam(); },
+  menu(o) { const j = JSON.stringify(o); if (!S || j === JSON.stringify(BZ)) return; BZ = o; store.set('bizmenu', o); repaint(); },
+  tap() { if (menuOpen) openMenu(false); },
+  account() { go('more'); },
   app: native && native.save ? {
     permission: () => 'granted', askPermission() {}, notify() {}, session() {}, bioState: () => 'unavailable', bioSet() {}, toast,
     getSeen: me => store.get('bizseen_' + me), setSeen(me, j) { store.set('bizseen_' + me, j); try { native.bizSeen(JSON.stringify(Object.entries(JSON.parse(j)).map(([k, v]) => k + ':' + v))); } catch {} },
@@ -380,18 +433,21 @@ function openJob(id) {
   };
 }
 function closeLead(keep) { const e = $('#lead'); if (e) e.remove(); document.body.style.overflow = ''; openKey = null; if (!keep && S) render(); }
-addEventListener('popstate', () => { if (openKey) closeLead(); });
+addEventListener('popstate', e => { if (openKey) return closeLead(); const p = e.state && e.state.p || (isTech() ? 'jobs' : 'leads'); if (S && p !== page) { page = p; openMenu(false); render(); if (p === 'more' && S.me.role === 'Admin') getTeam(); } });
 addEventListener('keydown', e => { if (e.key === 'Escape' && openKey) history.back(); });
 
 /* ---------- taps ---------- */
 app.addEventListener('click', async e => {
+  const a = e.target.closest('#tabs a'); if (a) { e.preventDefault(); return goBiz(a.getAttribute('href')); }
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.lock) native.lockSet(t.dataset.lock === "1");
   else if ('job' in t.dataset) openJob(t.closest('.lead').dataset.j);
   else if ('newjob' in t.dataset) jobForm({});
   else if (t.dataset.jf) { jf = t.dataset.jf; render(); }
   else if (t.dataset.tab) { tab = t.dataset.tab; render(); }
-  else if (t.dataset.page) { page = t.dataset.page; if (page !== 'more') newCode = null; render(); scrollTo(0, 0); if (page === 'more' && S.me.role === 'Admin') getTeam(); }
+  else if (t.id === 'mb') openMenu(!menuOpen);
+  else if (t.dataset.do) goBiz(t.dataset.do);
+  else if (t.dataset.page) go(t.dataset.page);
   else if ('open' in t.dataset) openLead(t.closest('.lead').dataset.k);
   else if (t.id === 'ref') load(true);
   else if (t.id === 'out') { api('logout'); signOut(); }

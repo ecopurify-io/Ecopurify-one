@@ -5,7 +5,7 @@ One app for the whole EcoPurify team, live at https://one.ecopurify.io. The logi
 | Access | What they see |
 |---|---|
 | Admin (one master login) | Everything, and it is the only login that creates people and sets their access |
-| Director | Leads, To do, Jobs, Reports and Business |
+| Director | Leads, To do, Jobs, Reports and the business pages |
 | Sales | Leads, To do, Jobs and Reports |
 | Technician | Only their own jobs |
 
