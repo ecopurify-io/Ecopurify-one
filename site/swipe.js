@@ -42,9 +42,13 @@ window.epSwipe = (doc, o) => {
     if (o.side && !o.side()) { // nothing beside it (the document form): change it in place
       el.style.opacity = .35; await o.go(d); const n = o.el(); if (n !== el) { el.style.transform = el.style.willChange = el.style.opacity = ''; el = n; } if (el) { el.style.opacity = ''; await slide(-d * -W * .18, 0, 170, out3); } return end();
     }
+    o.commit && o.commit(d);
     const to = -d * W; await slide(dx, to, Math.max(110, Math.min(230, (W - Math.abs(dx)) / Math.max(1.6, Math.abs(vx)))), o.begin ? out3 : lin);
     if (o.close) { o.go(d); return end(); }
-    if (o.begin) { await o.go(d); el = o.el(); return end(); } // the next page is already in place
+    if (o.begin) { // the drawn copy stays in front until the real page under it is painted, then they change places
+      await o.go(d); el = o.el(); if (el) { el.style.transform = ''; el.style.willChange = 'opacity'; el.style.opacity = .01; }
+      for (let i = 0; i < 3; i++) await new Promise(ok => win.requestAnimationFrame(ok)); return end();
+    }
     await o.go(d); const next = o.el(); if (next !== el) { el.style.transform = el.style.willChange = ''; el = next; }
     if (el) await slide(-to * .35, 0, 200, out3); end();
   };

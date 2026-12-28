@@ -239,9 +239,22 @@ function render() {
   if (!S) return login();
   if (page !== 'more' && !(page === 'biz' ? boss() : group().some(g => g[0] === page))) page = home();
   const inBiz = page === 'biz'; bizShow(inBiz); document.body.classList.toggle('inbiz', inBiz);
-  app.innerHTML = `${shell()}${inBiz ? '' : `<main class="page">${strip()}${P[page]()}</main>`}`;
-  tidyMenu();
+  const n = document.createElement('div'); n.innerHTML = `${shell()}${inBiz ? '' : `${strip()}<main class="page">${P[page]()}</main>`}`; tidyMenu(n);
+  const top = $('#app > .top'); if (!top) { app.innerHTML = ''; app.append(...n.childNodes); center(true); return; }
+  // the top bar and the row of buttons stay where they are; only what is different changes
+  morph(top, $('.top', n)); const a = $('#app > .strip'), b = $('.strip', n), m = $('#app > main.page'), w = $('main.page', n);
+  if (a && b) { morph(a, b); center(); } else { if (a) a.remove(); if (b) { top.after(b); center(true); } }
+  if (m) w ? m.replaceWith(w) : m.remove(); else if (w) app.append(w);
 }
+function morph(a, b) {
+  if (a.isEqualNode(b)) return;
+  if (a.nodeType !== 1 || a.nodeName !== b.nodeName || a.childNodes.length !== b.childNodes.length || a.nodeName === 'svg') return a.replaceWith(b.cloneNode(true));
+  for (const x of [...a.attributes]) if (!b.hasAttribute(x.name)) a.removeAttribute(x.name);
+  for (const x of b.attributes) if (a.getAttribute(x.name) !== x.value) a.setAttribute(x.name, x.value);
+  const p = [...a.childNodes], q = [...b.childNodes]; p.forEach((c, i) => morph(c, q[i]));
+}
+let mid = null;
+function center(now, p = page) { const s = $('#app > .strip'); if (!s) { mid = null; return; } if (p === mid && !now) return; mid = p; const o = $(`[data-page="${p}"]`, s); if (o) s.scrollTo({ left: o.offsetLeft - s.clientWidth / 2 + o.clientWidth / 2, behavior: now ? 'auto' : 'smooth' }); }
 
 /* ---------- one header and one menu for everything ---------- */
 const GROUP = [['leads', 'Leads'], ['day', 'To do'], ['jobs', 'Jobs'], ['cust', 'Customers'], ['rep', 'Reports']], TITLE = { cust: 'Customers', leads: 'Leads', day: 'To do', jobs: 'Jobs', rep: 'Reports', more: 'Account' };
@@ -257,15 +270,15 @@ function shell() {
     <nav id="menu" aria-label="Pages"${menuOpen ? ' class="open"' : ''}><p id="who">${esc(S.me.name)}${isAdmin() ? ', master access' : ''}</p>
       ${isAdmin() ? bizs + leads : leads + bizs}${item('more', isAdmin() ? 'People and access' : 'Account')}<button id="out">Log out</button></nav></header>`;
 }
-function tidyMenu() { // outside Business nothing there is marked; the document types show only while making a document
-  const t = $('#tabs'); if (!t) return;
+function tidyMenu(root = document) { // outside Business nothing there is marked; the document types show only while making a document
+  const t = $('#tabs', root); if (!t) return;
   t.querySelectorAll('a').forEach(a => { const h = a.getAttribute('href').slice(1); if (h === 'lock' || !can(HKEY(h))) a.remove(); });
   if (page !== 'biz') t.querySelectorAll('.on,.son').forEach(e => e.classList.remove('on', 'son'));
   const sub = $('#sub', t), ds = $('#dsub', t), g = $('a[href="#documents"]', t);
   if (page !== 'biz' && sub) sub.hidden = true;
   if (ds) ds.hidden = !(page === 'biz' && g && g.classList.contains('on'));
 }
-function repaint() { const h = $('.top'); if (!h || !S) return; const t = $('#menu').scrollTop; h.outerHTML = shell(); tidyMenu(); $('#menu').scrollTop = t; }
+function repaint() { const h = $('.top'); if (!h || !S) return; const t = $('#menu').scrollTop; const n = document.createElement('div'); n.innerHTML = shell(); tidyMenu(n); morph(h, $('.top', n)); $('#menu').scrollTop = t; }
 function openMenu(o) { menuOpen = o; const m = $('#menu'), b = $('#mb'); if (m) { m.classList.toggle('open', o); b.setAttribute('aria-expanded', o); } }
 function strip() { const G = group(), c = num2(); if (G.length < 2 || page === 'more') return ''; return `<div class="strip" role="navigation" aria-label="Leads pages">${G.map(([k, t]) => `<button data-page="${k}"${page === k ? ' class="on" aria-current="page"' : ''}>${k === 'jobs' && isTech() ? 'My jobs' : t}${c[k] ? `<b>${c[k]}</b>` : ''}</button>`).join('')}</div>`; }
 function go(p) { openMenu(false); if (p !== 'more') { made = edit = null; } if (p !== page) { page = p; try { history.pushState({ p }, ''); } catch {} } render(); scrollTo(0, 0); if (p === 'more' && isAdmin()) getTeam(); }
@@ -277,9 +290,10 @@ let peek = null, stale = false; const unpeek = () => { if (peek) { peek.remove()
 epSwipe(document, {
   on: t => S && !menuOpen && !$('#ask') && !$('#lgn') && (openKey ? !!t.closest('.panel') : group().some(g => g[0] === page) && !!t.closest('main.page')),
   has: d => openKey ? d < 0 : !!G2(d), el: () => openKey ? $('.panel') : $('#app > main.page'),
-  begin(d) { unpeek(); if (openKey || !d) return; const was = page, k = G2(d)[0]; page = k; peek = document.createElement('div'); peek.className = 'peek'; peek.style.top = $('.top').getBoundingClientRect().bottom + 'px'; peek.innerHTML = `<main class="page">${strip()}${P[k]()}</main>`; peek.dataset.d = d; page = was; peek.querySelectorAll('[id]').forEach(e => e.removeAttribute('id')); peek.style.transform = `translate3d(${d * innerWidth}px,0,0)`; app.append(peek); },
+  begin(d) { unpeek(); if (openKey || !d) return; const was = page, k = G2(d)[0]; page = k; peek = document.createElement('div'); peek.className = 'peek'; peek.style.top = ($('#app > .strip') || $('.top')).getBoundingClientRect().bottom + 'px'; peek.innerHTML = `<main class="page">${P[k]()}</main>`; peek.dataset.d = d; page = was; peek.querySelectorAll('[id]').forEach(e => e.removeAttribute('id')); peek.style.transform = `translate3d(${d * innerWidth}px,0,0)`; app.append(peek); },
   move(x, W) { if (peek) peek.style.transform = `translate3d(${x + peek.dataset.d * W}px,0,0)`; },
   go(d) { if (openKey) { const p = $('#lead'); if (p) p.style.visibility = 'hidden'; history.back(); return; } go(G2(d)[0]); },
+  commit(d) { if (openKey) return; const k = G2(d)[0]; document.querySelectorAll('#app > .strip button').forEach(b => { b.classList.toggle('on', b.dataset.page === k); }); center(false, k); },
   after() { unpeek(); if (stale) { stale = false; if (!openKey) render(); } }
 });
 

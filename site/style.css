@@ -278,3 +278,4 @@ main.page{min-height:calc(100vh - var(--hh) - var(--st));min-height:calc(100dvh 
 
 #bizold{position:absolute;left:12px;right:12px;bottom:12px;z-index:1;margin:0;padding:10px 14px;border-radius:12px;background:#0d1d3c;color:#fff;font-size:13px;text-align:center}#bizold[hidden]{display:none}
 #upd .sub{margin:0 0 14px}
+#app>.strip{position:sticky;top:calc(var(--hh) + var(--st));z-index:4;padding:9px calc(12px + var(--sr)) 9px calc(12px + var(--sl));background:#eef5fdf2;border-bottom:1px solid #0d2f6612;overscroll-behavior-x:contain}
