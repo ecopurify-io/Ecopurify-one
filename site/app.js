@@ -24,19 +24,19 @@ const ERR = {
   wrong: 'Login or password is wrong.', locked: 'Too many wrong tries. Wait 15 minutes and try again.',
   short: 'Use at least 8 characters for the password.', gone: 'This lead is no longer in the sheet. Refresh the list.', invalid: 'That choice is not allowed.', net: 'No connection. Check your internet and try again.',
   failed: 'The sheet did not answer. Try again in a minute.', notallowed: 'You do not have access to this.', exists: 'That username is already used.', username: 'Username needs 3 or more small letters or numbers, no spaces.',
-  wrongpass: 'Wrong password. Use your EcoPurify One password.', bizoff: 'Business is not connected yet. Tell the office.', name: 'Enter a name.', full: 'Saved, but the salesperson list in the sheet has room for only 5 names, so this name is not in it.', access: 'Turn on at least one button.', self: 'You cannot switch yourself off.', nouser: 'User not found.', notech: 'Choose a technician.', phone: 'Enter a complete phone number.', done: 'This job is already closed.', why: 'Write what the problem is in the notes first.', tds: 'TDS must be a number.',
+  wrongpass: 'Wrong password. Use your EcoPurify One password.', bizoff: 'Business is not connected yet. Tell the office.', name: 'Enter a name.', full: 'Saved, but the salesperson list in the sheet has room for only 5 names, so this name is not in it.', access: 'Turn on at least one button.', self: 'You cannot switch yourself off.', nouser: 'User not found.', notech: 'Choose a technician.', phone: 'Enter a complete phone number.', done: 'This job is already closed.', product: 'Choose the product.', samephone: 'Another customer already has this phone number.', why: 'Write what the problem is in the notes first.', tds: 'TDS must be a number.',
   photo: 'That picture could not be used. Try another one.', many: 'A job can have up to 8 photos.', gps: 'The location was not exact enough. Go outside or near a window and try again.', gpsoff: 'Location is off or not allowed. Turn it on for this app in your phone settings, then try again.'
 };
-let S = store.get('session'), D = store.get('data') || { leads: [], statuses: [], people: [] }, J = store.get('jobs') || { jobs: [], techs: [], types: [] };
+let S = store.get('session'), D = store.get('data') || { leads: [], statuses: [], people: [] }, J = store.get('jobs') || { jobs: [], techs: [], types: [] }, K = store.get('cust') || { list: [], products: [] }, kq = '', kf = 'all';
 let page = 'leads', tab = 'All', stage = '*', showF = false, q = '', fs = '*', fp = '*', range = 'all', busy = false, openKey = null, stamp = store.get('stamp') || 0, team = null, jf = 'open', jt = '*';
 // The buttons the master login can give each person. The servers check them too.
-const KEYS = [['leads', 'Leads', 'Customers, status and follow-ups'], ['jobs', 'Jobs', 'Give jobs to technicians and see all jobs'], ['reports', 'Reports', 'Lead numbers, without customer details'], ['myjobs', 'My jobs', 'Works as a technician, sees only own jobs'],
+const KEYS = [['leads', 'Leads', 'Customers, status and follow-ups'], ['jobs', 'Jobs', 'Give jobs to technicians and see all jobs'], ['reports', 'Reports', 'Lead numbers, without customer details'], ['myjobs', 'My jobs', 'Works as a technician, sees only own jobs'], ['customers', 'Customers', 'Customer logins, TDS and filter health'],
   ['biz', 'Business dashboard', 'Bank balance, payments, stock and profit'], ['docs', 'Generate Doc', 'Make quotations, invoices and acknowledgments'], ['records', 'Records', 'All documents made'], ['sales', 'Sales', 'See sales and add them for your approval'], ['activity', 'Activity', 'Totals by person and month'], ['petty', 'Petty cash', 'Only their own petty cash'], ['downloads', 'Downloads', 'Catalogs and company profile']];
-const BIZK = KEYS.slice(4).map(k => k[0]), PRESET = { Technician: ['myjobs'], Sales: ['leads', 'jobs', 'reports', 'downloads'], Director: KEYS.map(k => k[0]).filter(k => k !== 'myjobs') };
+const BIZK = KEYS.slice(5).map(k => k[0]), PRESET = { Technician: ['myjobs'], Sales: ['leads', 'jobs', 'reports', 'downloads'], Director: KEYS.map(k => k[0]).filter(k => k !== 'myjobs') };
 const HKEY = h => ({ documents: 'docs', records: 'records', sales: 'sales', activity: 'activity', petty: 'petty', downloads: 'downloads' }[h] || (/^doc-/.test(h) ? 'docs' : 'biz')), FIRST = { biz: 'overview', docs: 'documents' };
 const isAdmin = () => S && S.me.role === 'Admin', can = k => !!S && (isAdmin() ? k !== 'myjobs' : (S.me.access || []).includes(k));
 const isTech = () => S && !can('jobs'), boss = () => S && BIZK.some(can);
-const group = () => GROUP.filter(([k]) => k === 'leads' || k === 'day' ? can('leads') : k === 'jobs' ? can('jobs') || can('myjobs') : can('reports'));
+const group = () => GROUP.filter(([k]) => k === 'leads' || k === 'day' ? can('leads') : k === 'jobs' ? can('jobs') || can('myjobs') : k === 'cust' ? can('customers') : can('reports'));
 const home = () => isAdmin() ? 'biz' : (group()[0] || [boss() ? 'biz' : 'more'])[0];
 
 async function api(action, body = {}) {
@@ -53,7 +53,7 @@ let tt; const toast = m => { const t = $('#toast'); t.textContent = m; t.classLi
 const native = window.EcoSales;
 function tellPhone() { if (!S || !native) return; native.signedIn(S.token, window.API); native.business && native.business(boss() ? window.BIZ_API : ''); }
 function begin(r) { S = { token: r.token, me: r.me }; store.set('session', S); tellPhone(); page = home(); render(); load(true); }
-function signOut() { bizEnd(); S = null; D = { leads: [], statuses: [], people: [] }; J = { jobs: [], techs: [], types: [] }; pics = {}; team = openKey = made = edit = null; askedPhone = false; $('#phs') && $('#phs').remove(); askEnd(); stamp = 0;['session', 'data', 'jobs', 'stamp'].forEach(k => store.set(k, null)); store.keys().forEach(k => k.indexOf('draft_') === 0 && store.set(k, null)); native && native.signedOut(); render(); }
+function signOut() { bizEnd(); S = null; D = { leads: [], statuses: [], people: [] }; J = { jobs: [], techs: [], types: [] }; K = { list: [], products: [] }; askLogin(null); pics = {}; team = openKey = made = edit = null; askedPhone = false; $('#phs') && $('#phs').remove(); askEnd(); stamp = 0;['session', 'data', 'jobs', 'cust', 'stamp'].forEach(k => store.set(k, null)); store.keys().forEach(k => k.indexOf('draft_') === 0 && store.set(k, null)); native && native.signedOut(); render(); }
 
 function newMe(me) { // access may have been changed since the last look
   const was = JSON.stringify([S.me.role, S.me.access]), first = !S.me.access; S.me = me; store.set('session', S);
@@ -63,17 +63,18 @@ function newMe(me) { // access may have been changed since the last look
 async function load(show) {
   if (!S || busy) return;
   busy = true; $('#ref') && $('#ref').classList.add('spin');
-  const [r, j] = await Promise.all([can('leads') || can('reports') ? api('leads') : { ok: true, leads: [] }, api('jobs')]);
+  const [r, j, k] = await Promise.all([can('leads') || can('reports') ? api('leads') : { ok: true, leads: [] }, api('jobs'), can('customers') ? api('customers') : null]);
   busy = false; $('#ref') && $('#ref').classList.remove('spin');
   if (!S) return;
   if (r.error === 'notallowed' && j.ok) { newMe(j.me); render(); return load(show); } // a button was taken away
   if (!r.ok || !j.ok) { if (show) toast(ERR[r.error || j.error] || ERR.failed); if (show) { fail = true; render(); } return; }
   fail = false;
   newMe(j.me);
-  const news = [...j.jobs.filter(x => x.status === 'Assigned' && x.user === S.me.user).map(x => ({ at: x.assigned, t: `New job: ${x.type}, ${x.name}` })), ...r.leads.filter(l => l.key).map(l => ({ at: l.at, t: `New lead: ${l.name}` })), ...(can('jobs') ? j.jobs : []).filter(x => x.finished).map(x => ({ at: x.finished, t: `Job completed: ${x.name}` }))];
+  const news = [...j.jobs.filter(x => x.status === 'Assigned' && x.user === S.me.user).map(x => ({ at: x.assigned, t: `New job: ${x.type}, ${x.name}` })), ...r.leads.filter(l => l.key).map(l => ({ at: l.at, t: `New lead: ${l.name}` })), ...(can('jobs') ? j.jobs : []).filter(x => x.finished).map(x => ({ at: x.finished, t: `Job completed: ${x.name}` })), ...(can('jobs') ? j.jobs : []).filter(x => x.status === 'Requested').map(x => ({ at: x.created, t: `Service request: ${x.name}` }))];
   const fresh = stamp ? news.filter(n => n.at > stamp) : [];
   D = { leads: r.leads.sort((a, b) => b.at - a.at), statuses: r.statuses || [], people: r.people || [], loaded: Date.now() };
-  J = { jobs: j.jobs, techs: j.techs || [], types: j.types || [], loaded: Date.now() };
+  J = { jobs: j.jobs, techs: j.techs || [], types: j.types || [], products: j.products || [], loaded: Date.now() };
+  if (k && k.ok) { K = { list: k.customers, products: k.products, loaded: Date.now() }; store.set('cust', K); }
   stamp = Math.max(stamp, 1, ...news.map(n => n.at)); store.set('session', S); store.set('data', D); store.set('jobs', J); store.set('stamp', stamp);
   native && native.seen(stamp); bizCount(); if (boss()) setTimeout(() => S && boss() && bizOpen(true), 1500);
   setTimeout(phoneSetup, 1200);
@@ -112,22 +113,23 @@ const match = () => D.leads.filter(l => (tab === 'All' || l.source === tab) && (
 const flow = () => { const L = match(); return `<div class="flow" role="group" aria-label="Lead stages">${STAGE.map(([k, t]) => { const c = L.filter(l => stageOf(l) === k).length; return `<button data-stage="${k}" class="f-${k}${c && k === 'new' ? ' hot' : ''}" aria-pressed="${stage === k}"><b>${c}</b><span>${t}</span></button>`; }).join('')}</div>`; };
 
 /* ---------- pages ---------- */
-const JOPEN = ['Assigned', 'On the way', 'Started', 'Problem'];
+const JOPEN = ['Requested', 'Assigned', 'On the way', 'Started', 'Problem'];
 const clock = s => { if (!s) return ''; const [h, m] = s.split(':'); return `${h % 12 || 12}:${m} ${h < 12 ? 'am' : 'pm'}`; };
 const mapTo = x => x.place ? `https://www.google.com/maps/dir/?api=1&destination=${x.place.lat},${x.place.lng}&travelmode=driving` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([x.address || x.area, x.city || 'Karachi'].filter(Boolean).join(', '))}`;
 function jobCard(j) {
-  const n = num(j.phone), late = JOPEN.includes(j.status) && j.date < today();
+  const n = num(j.phone), late = JOPEN.includes(j.status) && j.status !== 'Requested' && j.date < today();
   return `<article class="lead${j.status === 'Assigned' && isTech() ? ' new' : ''}" data-j="${esc(j.id)}"><button class="open" data-job><span class="row"><span class="nm">${esc(j.name)}</span><span class="tag" data-s="${esc(j.status)}">${esc(j.status)}</span></span>
-    <span class="sub">${esc(j.type)}${j.address ? ' · ' + esc(j.address) : ''}</span><br><span class="sub"><span class="${late ? 'wait' : ''}">${j.date === today() ? 'Today' : day(j.date)}${j.time ? ', ' + clock(j.time) : ''}${late ? ', overdue' : ''}</span>${isTech() ? '' : ' · ' + esc(j.tech)}</span></button>
+    <span class="sub">${esc(j.type)}${j.address ? ' · ' + esc(j.address) : ''}</span><br><span class="sub"><span class="${late ? 'wait' : ''}">${j.date === today() ? 'Today' : day(j.date)}${j.time ? ', ' + clock(j.time) : ''}${late ? ', overdue' : ''}</span>${isTech() || !j.tech ? '' : ' · ' + esc(j.tech)}</span>${j.status === 'Requested' ? `<br><span class="sub">${esc(j.instructions)}</span>` : ''}</button>
     ${JOPEN.includes(j.status) ? `<div class="big" style="margin:0"><a class="btn" href="tel:+${n}">${I.call}Call</a><a class="btn" href="${esc(mapTo(j))}" target="_blank" rel="noopener">${I.pin}${j.place ? 'Directions' : 'Find area'}</a></div>` : ''}</article>`;
 }
+const plain = j => j.status !== 'Problem' && j.status !== 'Requested';
 const seg = (key, list, v) => `<div class="seg" role="tablist">${list.map(([k, t]) => `<button role="tab" aria-selected="${v === k}" data-${key}="${k}">${t}</button>`).join('')}</div>`;
 const P = {
   jobs() {
     const open = J.jobs.filter(j => JOPEN.includes(j.status) && (jt === '*' || j.user === jt)).sort((a, b) => (a.date + (a.time || '24')) < (b.date + (b.time || '24')) ? -1 : 1);
     const done = J.jobs.filter(j => !JOPEN.includes(j.status) && (jt === '*' || j.user === jt)).sort((a, b) => (b.finished || b.created) - (a.finished || a.created)).slice(0, 100);
     const g = (t, x) => x.length ? `<h2 class="gh">${t} (${x.length})</h2><div class="list">${x.map(jobCard).join('')}</div>` : '', T = today();
-    const body = jf === 'open' ? g('Problems', open.filter(j => j.status === 'Problem')) + g('Overdue', open.filter(j => j.status !== 'Problem' && j.date < T)) + g('Today', open.filter(j => j.status !== 'Problem' && j.date === T)) + g('Coming up', open.filter(j => j.status !== 'Problem' && j.date > T)) : done.length ? `<div class="list">${done.map(jobCard).join('')}</div>` : '';
+    const body = jf === 'open' ? g('Requests from customers', open.filter(j => j.status === 'Requested')) + g('Problems', open.filter(j => j.status === 'Problem')) + g('Overdue', open.filter(j => plain(j) && j.date < T)) + g('Today', open.filter(j => plain(j) && j.date === T)) + g('Coming up', open.filter(j => plain(j) && j.date > T)) : done.length ? `<div class="list">${done.map(jobCard).join('')}</div>` : '';
     return `${isTech() ? '' : `<div class="filters two2">${seg('jf', [['open', 'Open'], ['done', 'Finished']], jf)}<select id="jt" aria-label="Filter by technician"><option value="*">All technicians</option>${J.techs.map(x => `<option value="${esc(x.user)}"${jt === x.user ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>`}${isTech() ? seg('jf', [['open', 'Open'], ['done', 'Finished']], jf) : ''}
       ${body || `<div class="empty"><strong>${!J.loaded ? fail ? 'Jobs could not load' : 'Loading jobs…' : jf === 'open' ? 'No open jobs' : 'No finished jobs yet'}</strong>${!J.loaded ? '' : jf !== 'open' ? '' : isTech() ? 'New jobs will show here by themselves.' : 'Open a lead and tap "Give to technician", or tap the Job button at the top.'}</div>`}`;
   },
@@ -163,7 +165,7 @@ const P = {
 let edit = null, made = null; // the person being changed; the login just made
 const swt = (k, on) => { const [, t, d] = KEYS.find(x => x[0] === k); return `<button type="button" class="sw" role="switch" aria-checked="${on}" data-acc="${k}"><span><b>${t}</b><small>${d}</small></span><i></i></button>`; };
 const switches = a => `<div class="presets"><span class="sub">Quick choice</span>${Object.keys(PRESET).map(p => `<button type="button" data-preset="${p}">${p}</button>`).join('')}</div>
-  <div class="sws"><h3>Leads and jobs</h3>${KEYS.slice(0, 4).map(k => swt(k[0], a.includes(k[0]))).join('')}</div><div class="sws"><h3>Business</h3>${KEYS.slice(4).map(k => swt(k[0], a.includes(k[0]))).join('')}</div>`;
+  <div class="sws"><h3>Leads and jobs</h3>${KEYS.slice(0, 5).map(k => swt(k[0], a.includes(k[0]))).join('')}</div><div class="sws"><h3>Business</h3>${KEYS.slice(5).map(k => swt(k[0], a.includes(k[0]))).join('')}</div>`;
 const passBox = id => `<div class="pw"><input class="f" id="${id}" type="text" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="8 or more characters"><button type="button" class="btn" data-make="${id}">Make one</button></div>`;
 function people() {
   const row = u => {
@@ -221,12 +223,12 @@ function render() {
 }
 
 /* ---------- one header and one menu for everything ---------- */
-const GROUP = [['leads', 'Leads'], ['day', 'To do'], ['jobs', 'Jobs'], ['rep', 'Reports']], TITLE = { leads: 'Leads', day: 'To do', jobs: 'Jobs', rep: 'Reports', more: 'Account' };
+const GROUP = [['leads', 'Leads'], ['day', 'To do'], ['jobs', 'Jobs'], ['cust', 'Customers'], ['rep', 'Reports']], TITLE = { cust: 'Customers', leads: 'Leads', day: 'To do', jobs: 'Jobs', rep: 'Reports', more: 'Account' };
 const FULL = '<a href="#overview" id="tBiz">Business</a><a href="#documents">Generate Doc</a><a href="#records">Records</a><a href="#sales">Sales</a><a href="#activity">Activity</a><a href="#petty">Petty cash</a><a href="#downloads">Downloads</a>';
 let BZ = store.get('bizmenu') || {}, menuOpen = false;
-const num2 = () => ({ day: can('leads') ? D.leads.filter(l => !l.status || due(l)).length : 0, jobs: J.jobs.filter(j => j.status === 'Assigned' && j.user === S.me.user || can('jobs') && j.status === 'Problem').length });
+const num2 = () => ({ day: can('leads') ? D.leads.filter(l => !l.status || due(l)).length : 0, jobs: J.jobs.filter(j => j.status === 'Assigned' && j.user === S.me.user || can('jobs') && (j.status === 'Problem' || j.status === 'Requested')).length, cust: can('customers') ? K.list.filter(c => c.active && c.units.some(u => u.health !== null && u.health <= 10)).length : 0 });
 function shell() {
-  const c = num2(), all = c.day + c.jobs + (boss() ? bizN : 0), bz = page === 'biz', G = group(), inG = G.some(g => g[0] === page), jt = isTech() ? 'My jobs' : 'Jobs';
+  const c = num2(), all = c.day + c.jobs + c.cust + (boss() ? bizN : 0), bz = page === 'biz', G = group(), inG = G.some(g => g[0] === page), jt = isTech() ? 'My jobs' : 'Jobs';
   const item = (k, t, n) => `<button data-page="${k}"${page === k ? ' class="on" aria-current="page"' : ''}>${t}${n ? ` (${n})` : ''}</button>`;
   const leads = `${can('leads') ? `<button data-page="leads" id="tLead"${inG ? ' class="on"' : ''}>Leads</button>${inG ? `<div class="subs">${G.map(([k, t]) => item(k, k === 'leads' ? 'All leads' : k === 'jobs' ? jt : t, c[k])).join('')}</div>` : ''}` : G.map(([k, t]) => item(k, k === 'jobs' ? jt : t, c[k])).join('')}`, bizs = `${boss() ? `<div id="tabs">${BZ.html || FULL}</div>` : ''}`; // the master login has Business first
   return `<header class="top"><div class="bar"><button id="mb" aria-expanded="${menuOpen}" aria-controls="menu" aria-label="Menu"><i></i><span id="mt">${esc(bz ? BZ.title || 'Business' : page === 'jobs' ? jt : TITLE[page])}</span>${all ? `<b>${all}</b>` : ''}</button>
@@ -252,7 +254,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && menuOpen) 
 const G2 = d => { const G = group(); return G[G.findIndex(g => g[0] === page) + d]; };
 let peek = null, stale = false; const unpeek = () => { if (peek) { peek.remove(); peek = null; } };
 epSwipe(document, {
-  on: t => S && !menuOpen && !$('#ask') && (openKey ? !!t.closest('.panel') : group().some(g => g[0] === page) && !!t.closest('main.page')),
+  on: t => S && !menuOpen && !$('#ask') && !$('#lgn') && (openKey ? !!t.closest('.panel') : group().some(g => g[0] === page) && !!t.closest('main.page')),
   has: d => openKey ? d < 0 : !!G2(d), el: () => openKey ? $('.panel') : $('#app > main.page'),
   begin(d) { unpeek(); if (openKey || !d) return; const was = page, k = G2(d)[0]; page = k; peek = document.createElement('div'); peek.className = 'peek'; peek.style.top = $('.top').getBoundingClientRect().bottom + 'px'; peek.innerHTML = `<main class="page">${strip()}${P[k]()}</main>`; peek.dataset.d = d; page = was; peek.querySelectorAll('[id]').forEach(e => e.removeAttribute('id')); peek.style.transform = `translate3d(${d * innerWidth}px,0,0)`; app.append(peek); },
   move(x, W) { if (peek) peek.style.transform = `translate3d(${x + peek.dataset.d * W}px,0,0)`; },
@@ -431,23 +433,80 @@ async function saveGps(b, who, then) {
   b.disabled = false; b.innerHTML = old;
 }
 function jobForm({ lead, id, booked, date }) {
-  const o = id ? findJob(id) : null, l = lead || {}, v = o || { type: 'Water test', date: date && date >= today() ? date : plus(1), time: '', user: J.techs.length === 1 ? J.techs[0].user : '', name: l.name || '', phone: num(l.phone || '') ? '+' + num(l.phone) : '', address: lead ? place(l) : '', instructions: '' };
+  const o = id ? findJob(id) : null, l = lead || {}, v = o && o.status === 'Requested' ? { ...o, date: plus(1), user: J.techs.length === 1 ? J.techs[0].user : '' } : o || { type: l.type || 'Water test', date: date && date >= today() ? date : plus(1), time: '', user: J.techs.length === 1 ? J.techs[0].user : '', name: l.name || '', phone: num(l.phone || '') ? '+' + num(l.phone) : '', address: lead ? place(l) : '', instructions: '' };
   const f = (n, t, x) => `<label class="l" for="${n}">${t}</label>${x}`;
   const el = panel('job:' + (id || 'new'), o ? 'Change job' : 'New job', `${top(o ? 'Change job' : booked ? 'Book the visit' : 'New job')}
     ${J.techs.length ? '' : `<p class="note">There are no technicians yet. ${isAdmin() ? 'Add one first in People and access, with the "My jobs" button on.' : 'Ask the office to add one.'}</p>`}
     ${f('ju', 'Technician', `<select class="f" id="ju"><option value="">Choose</option>${J.techs.map(t => `<option value="${esc(t.user)}"${t.user === v.user ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>`)}
     ${f('jy', 'Work', `<select class="f" id="jy">${J.types.map(t => `<option${t === v.type ? ' selected' : ''}>${t}</option>`).join('')}</select>`)}
+    <div id="jpw"${v.type === 'Installation' ? '' : ' hidden'}>${f('jr', 'Product', `<select class="f" id="jr"><option value="">Technician chooses</option>${(J.products || []).map(x => `<option${x === v.product ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>`)}</div>
     <div class="big" style="margin:0"><div>${f('jd', 'Date', `<input class="f" type="date" id="jd" value="${v.date}" required>`)}</div><div>${f('jh', 'Time', `<input class="f" type="time" id="jh" value="${v.time}">`)}</div></div>
     ${f('jn', 'Customer', `<input class="f" id="jn" value="${esc(v.name)}" maxlength="80" required>`)}${f('jp', 'Phone', `<input class="f" id="jp" type="tel" value="${esc(v.phone)}" required>`)}
     ${f('ja', 'Address', `<input class="f" id="ja" value="${esc(v.address)}" maxlength="200" placeholder="House, street, block, area">`)}${f('ji', 'Instructions for the technician', `<textarea class="f" id="ji" maxlength="500">${esc(v.instructions)}</textarea>`)}
     <p class="err" role="alert" id="je"></p>${booked ? '<button type="button" class="link" id="later">Not now</button>' : ''}<div class="save"><button class="btn go w" id="sv">${o ? 'Save changes' : 'Give to technician'}</button></div>`);
+  $('#jy').onchange = e => { $('#jpw').hidden = e.target.value !== 'Installation'; };
   if (booked) $('#later').onclick = () => history.back();
   $('form', el).onsubmit = async e => {
     e.preventDefault(); const b = $('#sv'), was = b.textContent, k = openKey; b.disabled = true; b.textContent = 'Saving…';
-    const r = await api('job', { id, set: { user: $('#ju').value, type: $('#jy').value, date: $('#jd').value, time: $('#jh').value, name: $('#jn').value, phone: $('#jp').value, address: $('#ja').value, instructions: $('#ji').value, lead: o ? o.lead : l.key || '' } });
+    const r = await api('job', { id, set: { user: $('#ju').value, type: $('#jy').value, date: $('#jd').value, time: $('#jh').value, name: $('#jn').value, phone: $('#jp').value, address: $('#ja').value, instructions: $('#ji').value, product: $('#jr').value, lead: o ? o.lead : l.key || '' } });
     if (r.ok) putJob(r.job); if (openKey !== k) return;
     if (r.ok) { toast(`${r.job.id} given to ${r.job.tech}`); history.back(); } else { $('#je').textContent = ERR[r.error] || ERR.failed; b.disabled = false; b.textContent = was; }
   };
+}
+/* ---------- customers ---------- */
+const APPLINK = 'https://dashboard.ecopurify.io', findCust = id => K.list.find(c => c.id === id);
+const low = c => { const h = c.units.map(u => u.health).filter(x => x !== null); return h.length ? Math.min(...h) : null; };
+const hcol = h => h === null ? 'na' : h > 35 ? 'ok' : h > 10 ? 'mid' : 'bad', hword = u => u.health === null ? 'Date not known' : u.health <= 0 ? 'Change now' : u.health <= 10 ? 'Change now' : u.health <= 35 ? 'Change soon' : 'Good';
+const lastTds = u => u.readings.length ? u.readings[u.readings.length - 1] : null;
+function custCard(c) {
+  const h = low(c), t = c.units.map(lastTds).filter(Boolean).sort((a, b) => b.at - a.at)[0];
+  return `<article class="lead ld cu" data-c="${esc(c.id)}"><button class="open" data-cust><span class="row"><span class="nm">${esc(c.name)}</span><span class="tm">${esc(c.id)}</span></span><span class="sub ln"><span>${esc(c.units.map(u => u.p).join(', '))}</span></span>
+    <span class="hb"><i class="${hcol(h)}" style="width:${h === null ? 0 : Math.max(3, h)}%"></i></span><span class="sub ln"><span>${h === null ? 'Filter date not known' : `Filters ${h}%`}${t ? ` · TDS ${t.line === '' ? '-' : t.line} to ${t.ep === '' ? '-' : t.ep}` : ''}</span>${!c.active ? '<span class="wait">Switched off</span>' : !c.ready ? '<span class="wait">No login yet</span>' : ''}</span></button></article>`;
+}
+function custListHtml() {
+  const L = K.list.filter(c => (kf === 'all' || (low(c) !== null && low(c) <= 35)) && (!kq || [c.id, c.name, c.phone, num(c.phone), c.address, ...c.units.map(u => u.p + ' ' + u.id)].join(' ').toLowerCase().includes(kq.toLowerCase().replace(/^0(?=3\d)/, '')))).sort((a, b) => (low(a) ?? 101) - (low(b) ?? 101));
+  return L.length ? `<div class="list">${L.map(custCard).join('')}</div>` : `<div class="empty"><strong>${!K.loaded ? 'Loading customers…' : K.list.length ? 'No customers here' : 'No customers yet'}</strong>${K.loaded && !K.list.length ? 'A customer is added by itself when a technician completes an installation.' : ''}</div>`;
+}
+P.cust = () => { const due = K.list.filter(c => low(c) !== null && low(c) <= 35).length; return `<div class="filters two2">${seg('kf', [['all', `All<b>${K.list.length}</b>`], ['due', `Filters due<b>${due}</b>`]], kf)}</div><div class="find"><input id="kq" type="search" placeholder="Search name, phone or ID" aria-label="Search customers" value="${esc(kq)}"><button type="button" data-newcust>${I.plus}Add</button></div><div id="klist">${custListHtml()}</div>`; };
+// The password is shown once, right after it is made.
+function askLogin(l) {
+  const old = $('#lgn'); if (old) old.remove(); if (!l) return;
+  const text = `Assalam o Alaikum ${l.name},\n\nYour EcoPurify app is ready. See your water TDS, filter health, visits and invoices.\n\nCustomer ID: ${l.id}\nPassword: ${l.password}\n\nAndroid app: ${APPLINK}/EcoPurify.apk\niPhone or computer: ${APPLINK}\n\nPlease keep the password private. Helpline: 0329 1787439`;
+  const el = document.createElement('div'); el.className = 'sheet low'; el.id = 'lgn';
+  el.innerHTML = `<div class="pbox" role="dialog" aria-modal="true" aria-label="Customer login"><h2>Login for ${esc(l.name)}</h2><dl><dt>Customer ID</dt><dd>${esc(l.id)}</dd><dt>Password</dt><dd><b>${esc(l.password)}</b></dd></dl><p class="sub">Send it now. The password is not shown again.</p><a class="btn go w" target="_blank" rel="noopener" href="https://wa.me/${num(l.phone)}?text=${encodeURIComponent(text)}">${I.chat}Send on WhatsApp</a><button type="button" class="btn w" data-cp>Copy message</button><button type="button" class="link" data-x>Done</button></div>`;
+  el.onclick = async e => { const b = e.target.closest('button'); if (!b) return; if ('x' in b.dataset) return el.remove(); try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { toast('Copy did not work. Use the WhatsApp button.'); } };
+  document.body.append(el);
+}
+const remind = (c, u) => `https://wa.me/${num(c.phone)}?text=${encodeURIComponent(`Assalam o Alaikum ${c.name},\n\nThe filters of your ${u.p} are due for change${u.due ? ' on ' + day(u.due) : ''}. Reply here or tap "Request a visit" in your EcoPurify app and we will arrange it.\n\nEcoPurify helpline: 0329 1787439`)}`;
+async function custDo(b, o, done) {
+  const t = b.innerHTML; b.disabled = true; b.textContent = 'Saving…';
+  const r = await api('custSave', o); if (!r.ok) { toast(ERR[r.error] || ERR.failed); b.disabled = false; b.innerHTML = t; return; }
+  K.list = findCust(r.customer.id) ? K.list.map(c => c.id === r.customer.id ? r.customer : c) : [r.customer, ...K.list]; store.set('cust', K); done(r);
+}
+const unitRow = (u, i) => `<div class="un" data-i="${esc(u.id || '')}"><div class="row"><b>${esc(u.p)}</b><span class="tag h-${hcol(u.health)}">${u.health === null ? '' : u.health + '% '}${hword(u)}</span></div><p class="sub">${esc(u.id)}${u.on ? ', installed ' + day(u.on) : ''}${u.due ? ', filters due ' + day(u.due) : ''}${u.why === 'tds' ? '. EcoPurify TDS has gone up.' : ''}</p>
+  <div class="big" style="margin:0"><div><label class="l" for="uc${i}">Filters changed on</label><input class="f" type="date" id="uc${i}" data-k="changed" max="${today()}" value="${esc(u.changed || '')}"></div><div><label class="l" for="um${i}">Filter life, months</label><input class="f" type="number" min="1" max="60" id="um${i}" data-k="months" value="${esc(u.months)}"></div></div></div>`;
+function openCust(id) {
+  const c = findCust(id); if (!c) return; const n = num(c.phone), rows = c.units.flatMap(u => u.readings.map(x => ({ ...x, p: u.p }))).sort((a, b) => b.at - a.at);
+  const el = panel('cust:' + id, 'Customer', `${top(esc(c.name))}
+    <div class="big">${n ? `<a class="btn go" href="tel:+${n}">${I.call}Call</a><a class="btn wa" href="https://wa.me/${n}" target="_blank" rel="noopener">${I.chat}WhatsApp</a>` : ''}${can('jobs') ? `<button type="button" class="btn" id="kj" style="grid-column:1/-1">${I.jobs}Give a job to technician</button>` : ''}</div>
+    ${c.units.filter(u => u.health !== null && u.health <= 35 && n).map(u => `<a class="btn w" style="margin-bottom:10px" href="${esc(remind(c, u))}" target="_blank" rel="noopener">${I.chat}Remind about filters</a>`).join('')}
+    <section class="lg"><b>App login</b><p class="sub">Customer ID <b>${esc(c.id)}</b>. ${!c.active ? 'Switched off.' : !c.ready ? 'No password yet.' : c.last ? 'Last sign-in ' + when(c.last) + '.' : 'Has not signed in yet.'}</p><button type="button" class="btn w" id="kp">${c.ready ? 'Make a new password and send it' : 'Make login and send it'}</button></section>
+    <label class="l" for="kn">Name</label><input class="f" id="kn" maxlength="80" value="${esc(c.name)}" required><label class="l" for="kt">Phone</label><input class="f" id="kt" type="tel" value="${esc(c.phone)}" required><label class="l" for="ka">Address</label><input class="f" id="ka" maxlength="200" value="${esc(c.address)}">
+    ${c.units.map(unitRow).join('')}
+    ${rows.length ? `<h3 class="gh">TDS readings</h3><table><thead><tr><th>Date</th><th>Line</th><th>EcoPurify</th></tr></thead><tbody>${rows.slice(0, 12).map(x => `<tr><td>${new Date(x.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</td><td>${x.line === '' ? '-' : x.line}</td><td>${x.ep === '' ? '-' : x.ep}</td></tr>`).join('')}</tbody></table>` : '<p class="sub" style="margin-top:14px">No TDS readings yet. They come from completed jobs.</p>'}
+    <button type="button" class="link" id="ko" style="color:var(--red)">${c.active ? 'Switch off this login' : 'Switch on this login'}</button><div class="save"><button class="btn go w" id="sv">Save</button></div>`);
+  if ($('#kj')) $('#kj').onclick = () => jobForm({ lead: { name: c.name, phone: c.phone, area: c.address, city: '', type: 'Service' } });
+  $('#kp').onclick = e => { const b = e.currentTarget; if (c.ready && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Tap again: the old password will stop'; return; } custDo(b, { op: 'pass', id }, r => { openCust(id); askLogin(r.login); }); };
+  $('#ko').onclick = e => { const b = e.currentTarget; if (c.active && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Tap again to switch off'; return; } custDo(b, { op: c.active ? 'off' : 'on', id }, () => openCust(id)); };
+  $('form', el).onsubmit = e => { e.preventDefault(); custDo($('#sv'), { op: 'save', id, set: { name: $('#kn').value, phone: $('#kt').value, address: $('#ka').value, units: [...el.querySelectorAll('.un')].map(x => ({ id: x.dataset.i, changed: $('[data-k=changed]', x).value, months: $('[data-k=months]', x).value })) } }, () => { toast('Saved'); history.back(); }); };
+}
+function newCust() {
+  const el = panel('newcust', 'Add customer', `${top('Add customer')}<p class="sub">For customers who already have a unit. New installations are added by themselves.</p>
+    <label class="l" for="kn">Name</label><input class="f" id="kn" maxlength="80" required><label class="l" for="kt">Phone</label><input class="f" id="kt" type="tel" required><label class="l" for="ka">Address</label><input class="f" id="ka" maxlength="200">
+    <label class="l" for="ku">Product</label><select class="f" id="ku" required><option value="">Choose</option>${K.products.map(x => `<option>${esc(x)}</option>`).join('')}</select>
+    <div class="big" style="margin:0"><div><label class="l" for="ki">Installed on</label><input class="f" type="date" id="ki" max="${today()}" value="${today()}"></div><div><label class="l" for="kc">Filters changed on</label><input class="f" type="date" id="kc" max="${today()}" value="${today()}"></div></div><label class="l" for="km">Filter life, months</label><input class="f" id="km" type="number" min="1" max="60" value="2">
+    <div class="save"><button class="btn go w" id="sv">Add and make login</button></div>`);
+  $('form', el).onsubmit = e => { e.preventDefault(); custDo($('#sv'), { op: 'add', set: { name: $('#kn').value, phone: $('#kt').value, address: $('#ka').value, units: [{ p: $('#ku').value, on: $('#ki').value, changed: $('#kc').value, months: $('#km').value }] } }, r => { history.back(); setTimeout(() => askLogin(r.login), 300); }); };
 }
 async function loadPics(j) {
   for (const f of j.files) {
@@ -466,18 +525,20 @@ function openJob(id) {
   const j = findJob(id); if (!j) return;
   const tech = isTech() || can('myjobs') && j.user === S.me.user, open = JOPEN.includes(j.status), work = tech && open, n = num(j.phone), dk = 'draft_' + id, dr = work && store.get(dk) || {}, val = k => k in dr ? dr[k] : j[k];
   const photos = j.files.filter(f => f.kind === 'photo'), sign = j.files.find(f => f.kind === 'sign'), pic = (f, x) => `<figure><img data-pic="${esc(f.id)}" alt="Loading" ${pics[f.id] ? `src="${pics[f.id]}"` : ''}>${x ? `<button type="button" data-rm="${esc(f.id)}" aria-label="Remove photo">×</button>` : ''}</figure>`;
-  const info = [['Job', j.id], ['When', (j.date === today() ? 'Today' : day(j.date)) + (j.time ? ', ' + clock(j.time) : '')], ['Technician', tech ? '' : j.tech], ['Address', j.address], ['Phone', j.phone], ['Instructions', j.instructions], ['Started', j.started && when(j.started)], ['Finished', j.finished && when(j.finished)], ['Started at', !tech && j.startAt], ...(work ? [] : [['TDS before', j.tdsBefore], ['TDS after', j.tdsAfter], ['Notes', j.notes], ['Signed by', j.signedBy]])].filter(x => x[1] !== '' && x[1]);
+  const info = [['Job', j.id], ['When', (j.date === today() ? 'Today' : day(j.date)) + (j.time ? ', ' + clock(j.time) : '')], ['Technician', tech ? '' : j.tech], ['Customer ID', j.cust], ['Address', j.address], ['Phone', j.phone], ['Instructions', j.instructions], ['Started', j.started && when(j.started)], ['Finished', j.finished && when(j.finished)], ['Started at', !tech && j.startAt], ...(work ? [] : [['Line TDS', j.tdsBefore], ['EcoPurify TDS', j.tdsAfter], ['Notes', j.notes], ['Signed by', j.signedBy], ['Product', j.product], ['Filters', j.filters ? 'Changed' : '']])].filter(x => x[1] !== '' && x[1]);
   const started = j.status === 'Started';
   const el = panel('job:' + id, 'Job details', `${top(esc(j.name))}<div class="row" style="margin:2px 0 14px"><b>${esc(j.type)}</b><span class="tag" data-s="${esc(j.status)}">${esc(j.status)}</span></div>
     ${open ? `<div class="big"><a class="btn go" href="tel:+${n}">${I.call}Call</a><a class="btn wa" href="https://wa.me/${n}" target="_blank" rel="noopener">${I.chat}WhatsApp</a><a class="btn" href="${esc(mapTo(j))}" target="_blank" rel="noopener">${I.pin}${j.place ? 'Directions' : 'Find area'}</a><button type="button" class="btn" id="gps">${I.pin}${j.place ? 'Fix location' : 'Save location'}</button></div>
     <p class="sub">${j.place ? `Location saved by ${esc(j.place.by)}, exact to about ${j.place.acc} m.` : 'No saved location yet.'}</p>` : ''}
     <dl style="margin-top:14px">${info.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>
-    ${work && started || work && j.status === 'Problem' ? `<div class="big" style="margin:0"><div><label class="l" for="t1">TDS before</label><input class="f" id="t1" inputmode="numeric" data-d="tdsBefore" value="${esc(val('tdsBefore'))}"></div><div><label class="l" for="t2">TDS after</label><input class="f" id="t2" inputmode="numeric" data-d="tdsAfter" value="${esc(val('tdsAfter'))}"></div></div>` : ''}
+    ${work && started || work && j.status === 'Problem' ? `<div class="big" style="margin:0"><div><label class="l" for="t1">Line TDS</label><input class="f" id="t1" inputmode="numeric" data-d="tdsBefore" value="${esc(val('tdsBefore'))}"></div><div><label class="l" for="t2">EcoPurify TDS</label><input class="f" id="t2" inputmode="numeric" data-d="tdsAfter" value="${esc(val('tdsAfter'))}"></div></div>` : ''}
+    ${work && started && j.type === 'Installation' ? `<label class="l" for="pr">Product installed</label><select class="f" id="pr" data-d="product"><option value="">Choose</option>${(J.products || []).map(x => `<option${x === (dr.product || j.product) ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>` : ''}
+    ${work && started && j.type !== 'Installation' && (j.units || []).length ? `${j.units.length > 1 ? `<label class="l" for="un">Which unit?</label><select class="f" id="un" data-d="unit"><option value="">Choose</option>${j.units.map(u => `<option value="${esc(u.id)}"${u.id === dr.unit ? ' selected' : ''}>${esc(u.p)}, ${esc(u.id)}</option>`).join('')}</select>` : ''}<label class="ck"><input type="checkbox" id="fc" data-d="filters"${dr.filters ? ' checked' : ''}><span><b>Filters changed today</b><small>Starts the customer's filter health again at 100%</small></span></label>` : ''}
     ${work ? `<label class="l" for="tn">Notes</label><textarea class="f" id="tn" data-d="notes" maxlength="1000" placeholder="What you did, or what the problem is">${esc(val('notes'))}</textarea>` : ''}
     ${work && started || photos.length ? `<label class="l">Photos</label><div class="pics" id="pics">${photos.map(f => pic(f, work)).join('')}${work && photos.length < 8 ? `<label class="add">${I.cam}Add photo<input type="file" accept="image/*" id="ph" hidden></label>` : ''}</div>` : ''}
     ${work && started ? `<label class="l" for="sn">Customer signature</label>${sign ? `<div class="pics sg">${pic(sign)}</div>` : ''}<input class="f" id="sn" data-d="signedBy" placeholder="Name of the person signing" maxlength="80" value="${esc(val('signedBy'))}"><canvas id="pad" width="880" height="360" aria-label="Signature area"></canvas><div class="quick"><button type="button" id="clr">Clear</button><button type="button" id="ssv">${sign ? 'Replace signature' : 'Save signature'}</button></div>` : !work && sign ? `<label class="l">Customer signature</label><div class="pics sg">${pic(sign)}</div>` : ''}
     ${work ? `<button type="button" class="link" data-go="Problem" style="color:var(--red)">Report a problem</button>` : ''}
-    ${!tech && open ? `<div class="big"><button type="button" class="btn" id="chg">Change</button><button type="button" class="btn" id="cnl" style="color:var(--red);border-color:var(--red)">Cancel job</button></div>` : ''}
+    ${!tech && open ? `<div class="big"><button type="button" class="btn${j.status === 'Requested' ? ' go' : ''}" id="chg">${j.status === 'Requested' ? 'Give to technician' : 'Change'}</button><button type="button" class="btn" id="cnl" style="color:var(--red);border-color:var(--red)">Cancel job</button></div>` : ''}
     ${work ? `<div class="save">${started ? '<button type="button" class="btn go w" data-go="Completed">' + I.done + 'Complete job</button>' : `<div class="big" style="margin:0">${j.status !== 'On the way' ? '<button type="button" class="btn" data-go="On the way">On the way</button>' : ''}<button type="button" class="btn go" data-go="Started" ${j.status === 'On the way' ? 'style="grid-column:1/-1"' : ''}>I have arrived</button></div>`}<p class="sub" style="margin-top:6px">${started ? '' : j.place ? '"I have arrived" records your arrival time and place.' : '"I have arrived" also saves the location of this place.'}</p></div>` : ''}`);
   loadPics(j);
   $('form', el).onsubmit = e => e.preventDefault();
@@ -486,16 +547,18 @@ function openJob(id) {
   if ($('#chg')) $('#chg').onclick = () => jobForm({ id });
   if ($('#cnl')) $('#cnl').onclick = async e => { const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Tap again to cancel'; return; } b.disabled = true; const r = await api('job', { id, cancel: true }); if (r.ok) { putJob(r.job); toast('Job cancelled'); history.back(); } else { b.disabled = false; toast(ERR[r.error] || ERR.failed); } };
   if (!work) return;
-  const typed = () => { const o = {}; el.querySelectorAll('[data-d]').forEach(i => o[i.dataset.d] = i.value.trim()); return o; };
+  const typed = () => { const o = {}; el.querySelectorAll('[data-d]').forEach(i => o[i.dataset.d] = i.type === 'checkbox' ? i.checked : i.value.trim()); return o; };
   el.addEventListener('input', () => store.set(dk, typed()));
   el.querySelectorAll('[data-go]').forEach(b => b.onclick = async () => {
     const to = b.dataset.go, set = { ...typed(), status: to }, old = b.innerHTML;
-    if (to === 'Completed' && !b.dataset.sure) { const miss = [set.tdsBefore === '' && 'TDS before', set.tdsAfter === '' && 'TDS after', !photos.length && 'photo', !sign && 'signature'].filter(Boolean); if (miss.length) { b.dataset.sure = 1; b.textContent = 'Complete anyway'; return toast('Still missing: ' + miss.join(', ')); } }
+    if (to === 'Completed' && j.type === 'Installation' && !set.product) { $('#pr').focus(); return toast(ERR.product); }
+    if (to === 'Completed' && set.filters && j.units.length > 1 && !set.unit) { $('#un').focus(); return toast('Choose which unit.'); }
+    if (to === 'Completed' && !b.dataset.sure) { const miss = [set.tdsBefore === '' && 'Line TDS', set.tdsAfter === '' && 'EcoPurify TDS', !photos.length && 'photo', !sign && 'signature'].filter(Boolean); if (miss.length) { b.dataset.sure = 1; b.textContent = 'Complete anyway'; return toast('Still missing: ' + miss.join(', ')); } }
     b.disabled = true;
     if (to === 'Started') { b.textContent = 'Finding you…'; try { set.at = await whereAmI(); } catch (e) { toast(e === 'gpsoff' ? ERR.gpsoff : 'Location not found. You can save it later on this page.'); } }
     b.textContent = 'Saving…';
     const r = await api('work', { id, set });
-    if (r.ok) { putJob(r.job); store.set(dk, null); if (openKey === 'job:' + id) { if (to === 'Completed') { toast('Job completed'); history.back(); } else openJob(id); } }
+    if (r.ok) { putJob(r.job); store.set(dk, null); if (openKey === 'job:' + id) { if (to === 'Completed') { toast('Job completed'); history.back(); if (r.login) setTimeout(() => askLogin(r.login), 300); } else openJob(id); } }
     else { toast(ERR[r.error] || ERR.failed); b.disabled = false; b.innerHTML = old; }
   });
   const redo = job => { putJob(job); store.set(dk, typed()); const y = $('.panel').scrollTop; openJob(id); $('.panel').scrollTop = y; };
@@ -530,6 +593,9 @@ app.addEventListener('click', async e => {
   else if ('filt' in t.dataset) { showF = !showF; render(); }
   else if ('clear' in t.dataset) { tab = 'All'; fs = fp = '*'; render(); }
   else if ('job' in t.dataset) openJob(t.closest('.lead').dataset.j);
+  else if ('cust' in t.dataset) openCust(t.closest('.lead').dataset.c);
+  else if ('newcust' in t.dataset) newCust();
+  else if (t.dataset.kf) { kf = t.dataset.kf; render(); }
   else if ('newjob' in t.dataset) jobForm({});
   else if (t.dataset.jf) { jf = t.dataset.jf; render(); }
   else if (t.dataset.tab) { tab = t.dataset.tab; render(); }
@@ -565,7 +631,8 @@ async function saveTeam(o) {
   team = r.team; if (r.warn) toast(ERR[r.warn]); bizAt = 0; bizCount(true); render(); return true; // the count also tells the dashboard about the change
 }
 async function getTeam() { const r = await api('team'); if (r.ok) { team = r.team; if (page === 'more' && !edit && !($('#an') || {}).value && !($('#ap') || {}).value) render(); } }
-app.addEventListener('input', e => { if (e.target.id === 'q') { q = e.target.value; relist(); } });
+app.addEventListener('input', e => { if (e.target.id === 'kq') { kq = e.target.value; $('#klist').innerHTML = custListHtml(); }
+  if (e.target.id === 'q') { q = e.target.value; relist(); } });
 app.addEventListener('change', async e => {
   const t = e.target;
   if (t.id === 'fs') { fs = t.value; render(); }
