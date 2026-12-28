@@ -14,20 +14,28 @@ const I = {
   bell: svg('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>'), biz: svg('<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V4h8v3M3 12h18"/>'), cam: svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/>'), done: svg('<path d="m5 12 5 5 9-10"/>'), plus: svg('<path d="M12 5v14M5 12h14"/>'),
   Facebook: svg('<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M16 8h-1.500A2.500 2.500 0 0 0 12 10.500V21M9 13h6"/>'),
   Instagram: svg('<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17 7h.01"/>'),
+  edit: svg('<path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/>'),
   Website: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>')
 };
 const SRC = ['Facebook', 'Instagram', 'Website'], DAY = 864e5, OPEN = ['', 'Not responding', 'Follow-up', 'Interested', 'Survey booked'];
 const ERR = {
-  wrong: 'Username or password is wrong.', locked: 'Too many wrong tries. Wait 15 minutes and try again.', badcode: 'That code is wrong, used or expired. Ask Rahim for a new one.',
+  wrong: 'Username or password is wrong.', locked: 'Too many wrong tries. Wait 15 minutes and try again.',
   short: 'Use at least 8 characters for the password.', gone: 'This lead is no longer in the sheet. Refresh the list.', invalid: 'That choice is not allowed.', net: 'No connection. Check your internet and try again.',
-  failed: 'The sheet did not answer. Try again in a minute.', notallowed: 'Only an admin can do this.', exists: 'That username is already used.', username: 'Username needs 3 or more small letters or numbers, no spaces.',
-  wrongpass: 'Wrong password. Use your EcoPurify One password.', bizoff: 'Business is not connected yet. Tell Rahim.', name: 'Enter a name.', full: 'The salesperson list in the sheet is full (5 names).', self: 'You cannot switch yourself off.', nouser: 'User not found.', notech: 'Choose a technician.', phone: 'Enter a complete phone number.', done: 'This job is already closed.', why: 'Write what the problem is in the notes first.', tds: 'TDS must be a number.',
+  failed: 'The sheet did not answer. Try again in a minute.', notallowed: 'You do not have access to this.', exists: 'That username is already used.', username: 'Username needs 3 or more small letters or numbers, no spaces.',
+  wrongpass: 'Wrong password. Use your EcoPurify One password.', bizoff: 'Business is not connected yet. Tell Abdul Rahim.', name: 'Enter a name.', full: 'Saved, but the salesperson list in the sheet has room for only 5 names, so this name is not in it.', access: 'Turn on at least one button.', self: 'You cannot switch yourself off.', nouser: 'User not found.', notech: 'Choose a technician.', phone: 'Enter a complete phone number.', done: 'This job is already closed.', why: 'Write what the problem is in the notes first.', tds: 'TDS must be a number.',
   photo: 'That picture could not be used. Try another one.', many: 'A job can have up to 8 photos.', gps: 'The location was not exact enough. Go outside or near a window and try again.', gpsoff: 'Location is off or not allowed. Turn it on for this app in your phone settings, then try again.'
 };
 let S = store.get('session'), D = store.get('data') || { leads: [], statuses: [], people: [] }, J = store.get('jobs') || { jobs: [], techs: [], types: [] };
-let page = 'leads', tab = 'All', q = '', fs = '*', fp = '*', range = 'all', busy = false, openKey = null, stamp = store.get('stamp') || 0, team = null, newCode = null, jf = 'open', jt = '*';
-const isTech = () => S && S.me.role === 'Technician', boss = () => S && (S.me.role === 'Admin' || S.me.role === 'Director');
-const ROLE = { Admin: 'admin', Director: 'director', Sales: 'sales', Technician: 'technician' };
+let page = 'leads', tab = 'All', q = '', fs = '*', fp = '*', range = 'all', busy = false, openKey = null, stamp = store.get('stamp') || 0, team = null, jf = 'open', jt = '*';
+// The buttons the master login can give each person. The servers check them too.
+const KEYS = [['leads', 'Leads', 'Customers, status and follow-ups'], ['jobs', 'Jobs', 'Give jobs to technicians and see all jobs'], ['reports', 'Reports', 'Lead numbers, without customer details'], ['myjobs', 'My jobs', 'Works as a technician, sees only own jobs'],
+  ['biz', 'Business dashboard', 'Bank balance, payments, stock and profit'], ['docs', 'Generate Doc', 'Make quotations, invoices and acknowledgments'], ['records', 'Records', 'All documents made'], ['sales', 'Sales', 'See sales and add them for your approval'], ['activity', 'Activity', 'Totals by person and month'], ['petty', 'Petty cash', 'Only their own petty cash'], ['downloads', 'Downloads', 'Catalogs and company profile']];
+const BIZK = KEYS.slice(4).map(k => k[0]), PRESET = { Technician: ['myjobs'], Sales: ['leads', 'jobs', 'reports', 'downloads'], Director: KEYS.map(k => k[0]).filter(k => k !== 'myjobs') };
+const HKEY = h => ({ documents: 'docs', records: 'records', sales: 'sales', activity: 'activity', petty: 'petty', downloads: 'downloads' }[h] || (/^doc-/.test(h) ? 'docs' : 'biz')), FIRST = { biz: 'overview', docs: 'documents' };
+const isAdmin = () => S && S.me.role === 'Admin', can = k => !!S && (isAdmin() ? k !== 'myjobs' : (S.me.access || []).includes(k));
+const isTech = () => S && !can('jobs'), boss = () => S && BIZK.some(can);
+const group = () => GROUP.filter(([k]) => k === 'leads' || k === 'day' ? can('leads') : k === 'jobs' ? can('jobs') || can('myjobs') : can('reports'));
+const home = () => (group()[0] || [boss() ? 'biz' : 'more'])[0];
 
 async function api(action, body = {}) {
   let r;
@@ -42,24 +50,31 @@ let fail = false, pics = {};
 let tt; const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 3500); };
 const native = window.EcoSales;
 function tellPhone() { if (!S || !native) return; native.signedIn(S.token, window.API); native.business && native.business(boss() ? window.BIZ_API : ''); }
-function begin(r) { S = { token: r.token, me: r.me }; store.set('session', S); tellPhone(); page = r.me.role === 'Technician' ? 'jobs' : 'leads'; render(); load(true); }
-function signOut() { bizEnd(); S = null; D = { leads: [], statuses: [], people: [] }; J = { jobs: [], techs: [], types: [] }; pics = {}; team = newCode = openKey = null; stamp = 0;['session', 'data', 'jobs', 'stamp'].forEach(k => store.set(k, null)); try { Object.keys(localStorage).forEach(k => k.indexOf('eps_draft_') === 0 && localStorage.removeItem(k)); } catch {} native && native.signedOut(); render(); }
+function begin(r) { S = { token: r.token, me: r.me }; store.set('session', S); tellPhone(); page = home(); render(); load(true); }
+function signOut() { bizEnd(); S = null; D = { leads: [], statuses: [], people: [] }; J = { jobs: [], techs: [], types: [] }; pics = {}; team = openKey = made = edit = null; askedPhone = false; $('#phs') && $('#phs').remove(); stamp = 0;['session', 'data', 'jobs', 'stamp'].forEach(k => store.set(k, null)); try { Object.keys(localStorage).forEach(k => k.indexOf('eps_draft_') === 0 && localStorage.removeItem(k)); } catch {} native && native.signedOut(); render(); }
 
+function newMe(me) { // access may have been changed since the last look
+  const was = JSON.stringify([S.me.role, S.me.access]), first = !S.me.access; S.me = me; store.set('session', S);
+  if (was === JSON.stringify([me.role, me.access])) return;
+  if (!first) { bizEnd(); bizAt = 0; } tellPhone();
+}
 async function load(show) {
   if (!S || busy) return;
   busy = true; $('#ref') && $('#ref').classList.add('spin');
-  const [r, j] = await Promise.all([isTech() ? { ok: true, leads: [] } : api('leads'), api('jobs')]);
+  const [r, j] = await Promise.all([can('leads') || can('reports') ? api('leads') : { ok: true, leads: [] }, api('jobs')]);
   busy = false; $('#ref') && $('#ref').classList.remove('spin');
   if (!S) return;
+  if (r.error === 'notallowed' && j.ok) { newMe(j.me); render(); return load(show); } // a button was taken away
   if (!r.ok || !j.ok) { if (show) toast(ERR[r.error || j.error] || ERR.failed); if (show) { fail = true; render(); } return; }
   fail = false;
-  const tech = isTech(), news = tech ? j.jobs.filter(x => x.status === 'Assigned').map(x => ({ at: x.assigned, t: `New job: ${x.type}, ${x.name}` }))
-    : [...r.leads.map(l => ({ at: l.at, t: `New lead: ${l.name}` })), ...j.jobs.filter(x => x.finished).map(x => ({ at: x.finished, t: `Job completed: ${x.name}` }))];
+  newMe(j.me);
+  const news = [...j.jobs.filter(x => x.status === 'Assigned' && x.user === S.me.user).map(x => ({ at: x.assigned, t: `New job: ${x.type}, ${x.name}` })), ...r.leads.filter(l => l.key).map(l => ({ at: l.at, t: `New lead: ${l.name}` })), ...(can('jobs') ? j.jobs : []).filter(x => x.finished).map(x => ({ at: x.finished, t: `Job completed: ${x.name}` }))];
   const fresh = stamp ? news.filter(n => n.at > stamp) : [];
   D = { leads: r.leads.sort((a, b) => b.at - a.at), statuses: r.statuses || [], people: r.people || [], loaded: Date.now() };
   J = { jobs: j.jobs, techs: j.techs || [], types: j.types || [], loaded: Date.now() };
-  S.me = j.me; stamp = Math.max(stamp, 1, ...news.map(n => n.at)); store.set('session', S); store.set('data', D); store.set('jobs', J); store.set('stamp', stamp);
+  stamp = Math.max(stamp, 1, ...news.map(n => n.at)); store.set('session', S); store.set('data', D); store.set('jobs', J); store.set('stamp', stamp);
   native && native.seen(stamp); bizCount(); if (boss()) setTimeout(() => S && boss() && bizOpen(true), 1500);
+  setTimeout(phoneSetup, 1200);
   if (fresh.length) toast(fresh.length === 1 ? fresh[0].t : `${fresh.length} new updates`);
   const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
   if (!openKey && !typing) render();
@@ -131,14 +146,53 @@ const P = {
       <div class="two">${tb('By source', rows(SRC, l => l.source))}${tb('By salesperson', rows([...D.people, ''], l => l.person))}</div>`;
   },
   more() {
-    const me = S.me, ad = me.role === 'Admin';
-    return `<section class="sec"><h2>${esc(me.name)}</h2><p class="sub">Signed in as ${esc(me.user)} (${ROLE[me.role]})</p></section>${lockCard()}
-      ${ad ? `<section class="sec"><h2>Team</h2>${newCode ? `<div class="note">Give this one-time code to <b>${esc(newCode.user)}</b>. They tap "First time? Use your code" and choose their own password. It works once, for 7 days.<div class="code">${newCode.code}</div>It will not be shown again.</div>` : ''}
-        ${team ? team.map(u => `<div class="user" data-u="${esc(u.user)}"><div><b>${esc(u.name)}</b><br><span class="sub">${esc(u.user)}, ${ROLE[u.role]}${!u.active ? ', switched off' : u.ready ? '' : ', no password yet'}</span></div>${u.active ? '<button class="btn" data-t="code">New code</button>' : ''}${u.user === me.user ? '' : `<select class="f" data-role="${esc(u.user)}" aria-label="Access for ${esc(u.name)}">${['Technician', 'Sales', 'Director'].map(x => `<option${x === u.role ? ' selected' : ''}>${x}</option>`).join('')}</select><button class="btn" data-t="${u.active ? 'off' : 'on'}">${u.active ? 'Switch off' : 'Switch on'}</button>`}</div>`).join('') : '<p class="sub">Loading…</p>'}
-        <form id="add"><label class="l" for="an">Add a person</label><input class="f" id="an" placeholder="Full name or short name" autocomplete="off"><label class="l" for="au">Username</label><input class="f" id="au" autocapitalize="none" autocomplete="off"><label class="l" for="ar">Access</label><select class="f" id="ar"><option value="Technician">Technician: only their own jobs</option><option value="Sales">Sales: leads and jobs</option><option value="Director">Director: sales, jobs and Business</option></select><button class="btn go w" style="margin-top:14px">Add and get code</button></form></section>` : ''}
+    const me = S.me;
+    return `<section class="sec"><h2>${esc(me.name)}</h2><p class="sub">Signed in as ${esc(me.user)}${isAdmin() ? ', master access' : ''}</p></section>${phoneCard()}${isAdmin() ? people() : ''}
       <p class="sub" style="text-align:center">EcoPurify One, version ${window.APP_VERSION}<br>© 2026 All rights reserved by EcoPurify.<br>Powered by ARZ</p>`;
   }
 };
+/* ---------- people: only the master login sees this ---------- */
+let edit = null, made = null; // the person being changed; the login just made
+const swt = (k, on) => { const [, t, d] = KEYS.find(x => x[0] === k); return `<button type="button" class="sw" role="switch" aria-checked="${on}" data-acc="${k}"><span><b>${t}</b><small>${d}</small></span><i></i></button>`; };
+const switches = a => `<div class="presets"><span class="sub">Quick choice</span>${Object.keys(PRESET).map(p => `<button type="button" data-preset="${p}">${p}</button>`).join('')}</div>
+  <div class="sws"><h3>Leads and jobs</h3>${KEYS.slice(0, 4).map(k => swt(k[0], a.includes(k[0]))).join('')}</div><div class="sws"><h3>Business</h3>${KEYS.slice(4).map(k => swt(k[0], a.includes(k[0]))).join('')}</div>`;
+const passBox = id => `<div class="pw"><input class="f" id="${id}" type="text" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="8 or more characters"><button type="button" class="btn" data-make="${id}">Make one</button></div>`;
+function people() {
+  const row = u => {
+    const open = edit === u.user, mine = u.user === S.me.user, acc = u.admin ? 'Master access, every button' : u.access.map(k => KEYS.find(x => x[0] === k)[1]).join(', ');
+    return `<div class="user${open ? ' open' : ''}" data-u="${esc(u.user)}"><button type="button" class="uh" data-edit aria-expanded="${open}"><span><b>${esc(u.name)}</b> <span class="sub">${esc(u.user)}</span><br><span class="sub">${esc(acc)}</span><br><span class="sub">${!u.active ? '<span class="wait">Switched off</span>' : u.last ? 'Last sign-in ' + when(u.last) : 'Has not signed in yet'}</span></span>${I.edit}</button>
+      ${open ? `<form class="ue" data-save><label class="l" for="en">Name</label><input class="f" id="en" value="${esc(u.name)}" autocomplete="off">${u.admin ? '' : switches(u.access)}<button class="btn go w">Save changes</button></form>
+        <form class="ue" data-pass><label class="l" for="ep2">New password for ${esc(u.name)}</label>${passBox('ep2')}<button class="btn w">Change password</button></form>${mine ? '' : `<button type="button" class="btn w${u.active ? ' red' : ''}" data-t="${u.active ? 'off' : 'on'}">${u.active ? 'Switch off this login' : 'Switch on this login'}</button>`}` : ''}</div>`;
+  };
+  return `${made ? `<section class="sec made"><h2>${made.new ? 'Login ready' : 'Password changed'}</h2><dl><dt>Name</dt><dd>${esc(made.name)}</dd><dt>Username</dt><dd>${esc(made.user)}</dd><dt>Password</dt><dd>${esc(made.password)}</dd></dl><p class="sub">Send this to ${esc(made.name)} now. The password is not shown again.</p><button class="btn go w" data-copy>Copy login and app link</button></section>` : ''}
+    <section class="sec"><h2>People</h2>${team ? team.map(row).join('') : '<p class="sub">Loading…</p>'}</section>
+    <section class="sec"><h2>Add a person</h2><form id="add"><label class="l" for="an">Name</label><input class="f" id="an" autocomplete="off"><label class="l" for="au">Username</label><input class="f" id="au" autocapitalize="none" autocomplete="off" spellcheck="false"><p class="sub">For Arham use the username <b>arham</b>, and for Zeeshan use <b>zeeshan</b>, so their earlier sales and petty cash stay with them.</p><label class="l" for="ap">Password</label>${passBox('ap')}
+      <p class="l">What can they open?</p>${switches([])}<button class="btn go w">Create login</button></form></section>`;
+}
+const picked = f => [...f.querySelectorAll('[data-acc][aria-checked=true]')].map(b => b.dataset.acc);
+
+/* ---------- this phone: alerts, location and fingerprint ---------- */
+const lockNow = () => native && native.lockState ? native.lockState() : 'no', geoOk = () => store.get('geo') === 1, phoneReady = () => !native || (geoOk() && (lockNow() === 'on' || lockNow() === 'no'));
+function phoneRows() {
+  const l = lockNow(), row = (t, d, on, b) => `<div class="pr"><span><b>${t}</b><small>${d}</small></span>${on ? '<em>On</em>' : b}</div>`;
+  return row('Notifications', 'New leads, jobs and approvals. The phone asks the first time the app opens. If you refused, turn them on in the phone settings under Apps, EcoPurify One.', false, '')
+    + row('Location', geoBad ? '<span class="wait">Location is blocked. Allow it in the phone settings under Apps, EcoPurify One, Permissions.</span>' : 'Saves where a customer is, only when you tap a location button.', geoOk(), '<button type="button" class="btn go" data-geo>Allow</button>')
+    + (l === 'no' ? '' : row('Fingerprint or face', l === 'none' ? "First set a screen lock with fingerprint or face in the phone settings, then come back here." : 'The app asks for it each time you open it.', l === 'on', l === 'none' ? '' : '<button type="button" class="btn go" data-lock="1">Turn on</button>'));
+}
+let geoBad = false, askedPhone = false;
+const phoneCard = () => native ? `<section class="sec" id="ph"><h2>This phone</h2>${phoneRows()}${lockNow() === 'on' ? '<button type="button" class="link" data-lock="0">Turn off fingerprint or face</button>' : ''}</section>` : '';
+function phoneSetup() { // shown when the app opens until location and fingerprint are on
+  if (!S || !native || askedPhone || phoneReady() || openKey) return; askedPhone = true;
+  const el = document.createElement('div'); el.className = 'sheet mid'; el.id = 'phs'; el.innerHTML = `<div class="pbox" role="dialog" aria-modal="true" aria-labelledby="pht"><h2 id="pht">Set up this phone</h2><div id="phr">${phoneRows()}</div><button type="button" class="link" data-later>Not now</button></div>`;
+  document.body.append(el);
+}
+function phonePaint() { if ($('#phr')) { $('#phr').innerHTML = phoneRows(); if (phoneReady()) { $('#phs').remove(); toast('This phone is ready'); } } if (page === 'more' && $('#ph')) $('#ph').outerHTML = phoneCard(); }
+document.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.lock) native.lockSet(t.dataset.lock === '1');
+  else if ('later' in t.dataset) $('#phs').remove();
+  else if ('geo' in t.dataset) { t.disabled = true; navigator.geolocation.getCurrentPosition(() => { store.set('geo', 1); geoBad = false; phonePaint(); }, x => { if (x.code === 1) geoBad = true; else { store.set('geo', 1); geoBad = false; } phonePaint(); }, { enableHighAccuracy: false, timeout: 20000, maximumAge: 600000 }); }
+});
 function list() {
   const L = shown();
   if (L.length) return L.map(card).join('');
@@ -146,9 +200,8 @@ function list() {
   return `<div class="empty"><strong>No leads here</strong>${D.leads.length ? 'Try another tab or clear the filters.' : 'New leads will show up by themselves.'}</div>`;
 }
 function render() {
-  if (!S) return login(false);
-  if (isTech() && page !== 'more') page = 'jobs';
-  if (page === 'biz' && !boss()) page = 'leads';
+  if (!S) return login();
+  if (page !== 'more' && !(page === 'biz' ? boss() : group().some(g => g[0] === page))) page = home();
   const inBiz = page === 'biz'; bizShow(inBiz); document.body.classList.toggle('inbiz', inBiz);
   app.innerHTML = `${shell()}${inBiz ? '' : `<main class="page">${strip()}${P[page]()}</main>`}`;
   tidyMenu();
@@ -158,18 +211,19 @@ function render() {
 const GROUP = [['leads', 'Leads'], ['day', 'To do'], ['jobs', 'Jobs'], ['rep', 'Reports']], TITLE = { leads: 'Leads', day: 'To do', jobs: 'Jobs', rep: 'Reports', more: 'Account' };
 const FULL = '<a href="#overview" id="tBiz">Business</a><a href="#documents">Generate Doc</a><a href="#records">Records</a><a href="#sales">Sales</a><a href="#activity">Activity</a><a href="#petty">Petty cash</a><a href="#downloads">Downloads</a>';
 let BZ = store.get('bizmenu') || {}, menuOpen = false;
-const num2 = () => ({ day: D.leads.filter(l => !l.status || due(l)).length, jobs: J.jobs.filter(j => isTech() ? j.status === 'Assigned' : j.status === 'Problem').length });
+const num2 = () => ({ day: can('leads') ? D.leads.filter(l => !l.status || due(l)).length : 0, jobs: J.jobs.filter(j => j.status === 'Assigned' && j.user === S.me.user || can('jobs') && j.status === 'Problem').length });
 function shell() {
-  const c = num2(), all = isTech() ? c.jobs : c.day + c.jobs + (boss() ? bizN : 0), bz = page === 'biz', role = { Admin: 'master access', Director: 'director', Sales: 'sales', Technician: 'technician' }[S.me.role];
+  const c = num2(), all = c.day + c.jobs + (boss() ? bizN : 0), bz = page === 'biz', G = group(), inG = G.some(g => g[0] === page), jt = isTech() ? 'My jobs' : 'Jobs';
   const item = (k, t, n) => `<button data-page="${k}"${page === k ? ' class="on" aria-current="page"' : ''}>${t}${n ? ` (${n})` : ''}</button>`;
-  return `<header class="top"><div class="bar"><button id="mb" aria-expanded="${menuOpen}" aria-controls="menu" aria-label="Menu"><i></i><span id="mt">${esc(bz ? BZ.title || 'Business' : isTech() && page === 'jobs' ? 'My jobs' : TITLE[page])}</span>${all ? `<b>${all}</b>` : ''}</button>
-      <img src="logo.png" alt="EcoPurify"><span class="a">${boss() ? `<button id="bell" class="${bizN ? 'hot' : ''}" data-do="bell" aria-label="${bizN ? bizN + ' waiting for approval' : 'Approvals'}">${I.bell}${bizN ? `<b>${bizN}</b>` : ''}</button>` : ''}${bz ? `${BZ.sale ? '<button class="p" data-do="sale"><s>Add </s>sale</button>' : ''}${BZ.pay ? '<button data-do="pay"><s>Add </s>payment</button>' : ''}` : `${page === 'jobs' && !isTech() ? '<button class="p" data-newjob><s>New </s>job</button>' : ''}<button class="${busy ? 'spin' : ''}" id="ref" aria-label="Refresh">${I.ref}</button>`}</span></div>
-    <nav id="menu" aria-label="Pages"${menuOpen ? ' class="open"' : ''}><p id="who">${esc(S.me.name)}, ${role}</p>
-      ${isTech() ? item('jobs', 'My jobs', c.jobs) : `<button data-page="leads" id="tLead"${GROUP.some(g => g[0] === page) ? ' class="on"' : ''}>Leads</button>${GROUP.some(g => g[0] === page) ? `<div class="subs">${GROUP.map(([k, t]) => item(k, k === 'leads' ? 'All leads' : t, c[k])).join('')}</div>` : ''}`}
-      ${boss() ? `<div id="tabs">${BZ.html || FULL}</div>` : ''}${item('more', S.me.role === 'Admin' ? 'Account and team' : 'Account')}<button id="out">Log out</button></nav></header>`;
+  return `<header class="top"><div class="bar"><button id="mb" aria-expanded="${menuOpen}" aria-controls="menu" aria-label="Menu"><i></i><span id="mt">${esc(bz ? BZ.title || 'Business' : page === 'jobs' ? jt : TITLE[page])}</span>${all ? `<b>${all}</b>` : ''}</button>
+      <img src="logo.png" alt="EcoPurify"><span class="a">${isAdmin() || can('sales') || can('petty') || can('docs') ? `<button id="bell" class="${bizN ? 'hot' : ''}" data-do="bell" aria-label="${bizN ? bizN + ' waiting for approval' : 'Approvals'}">${I.bell}${bizN ? `<b>${bizN}</b>` : ''}</button>` : ''}${bz ? `${BZ.sale && can('sales') ? '<button class="p" data-do="sale"><s>Add </s>sale</button>' : ''}${BZ.pay ? '<button data-do="pay"><s>Add </s>payment</button>' : ''}` : `${page === 'jobs' && !isTech() ? '<button class="p" data-newjob><s>New </s>job</button>' : ''}<button class="${busy ? 'spin' : ''}" id="ref" aria-label="Refresh">${I.ref}</button>`}</span></div>
+    <nav id="menu" aria-label="Pages"${menuOpen ? ' class="open"' : ''}><p id="who">${esc(S.me.name)}${isAdmin() ? ', master access' : ''}</p>
+      ${can('leads') ? `<button data-page="leads" id="tLead"${inG ? ' class="on"' : ''}>Leads</button>${inG ? `<div class="subs">${G.map(([k, t]) => item(k, k === 'leads' ? 'All leads' : k === 'jobs' ? jt : t, c[k])).join('')}</div>` : ''}` : G.map(([k, t]) => item(k, k === 'jobs' ? jt : t, c[k])).join('')}
+      ${boss() ? `<div id="tabs">${BZ.html || FULL}</div>` : ''}${item('more', isAdmin() ? 'People and access' : 'Account')}<button id="out">Log out</button></nav></header>`;
 }
 function tidyMenu() { // outside Business nothing there is marked; the document types show only while making a document
   const t = $('#tabs'); if (!t) return;
+  t.querySelectorAll('a').forEach(a => { const h = a.getAttribute('href').slice(1); if (h === 'lock' || !can(HKEY(h))) a.remove(); });
   if (page !== 'biz') t.querySelectorAll('.on,.son').forEach(e => e.classList.remove('on', 'son'));
   const sub = $('#sub', t), ds = $('#dsub', t), g = $('a[href="#documents"]', t);
   if (page !== 'biz' && sub) sub.hidden = true;
@@ -177,36 +231,33 @@ function tidyMenu() { // outside Business nothing there is marked; the document 
 }
 function repaint() { const h = $('.top'); if (!h || !S) return; const t = $('#menu').scrollTop; h.outerHTML = shell(); tidyMenu(); $('#menu').scrollTop = t; }
 function openMenu(o) { menuOpen = o; const m = $('#menu'), b = $('#mb'); if (m) { m.classList.toggle('open', o); b.setAttribute('aria-expanded', o); } }
-function strip() { if (isTech() || page === 'more') return ''; const c = num2(); return `<div class="strip" role="navigation" aria-label="Leads pages">${GROUP.map(([k, t]) => `<button data-page="${k}"${page === k ? ' class="on" aria-current="page"' : ''}>${t}${c[k] ? `<b>${c[k]}</b>` : ''}</button>`).join('')}</div>`; }
-function go(p) { openMenu(false); if (p !== 'more') newCode = null; if (p !== page) { page = p; try { history.pushState({ p }, ''); } catch {} } render(); scrollTo(0, 0); if (p === 'more' && S.me.role === 'Admin') getTeam(); }
+function strip() { const G = group(), c = num2(); if (G.length < 2 || page === 'more') return ''; return `<div class="strip" role="navigation" aria-label="Leads pages">${G.map(([k, t]) => `<button data-page="${k}"${page === k ? ' class="on" aria-current="page"' : ''}>${k === 'jobs' && isTech() ? 'My jobs' : t}${c[k] ? `<b>${c[k]}</b>` : ''}</button>`).join('')}</div>`; }
+function go(p) { openMenu(false); if (p !== 'more') { made = edit = null; } if (p !== page) { page = p; try { history.pushState({ p }, ''); } catch {} } render(); scrollTo(0, 0); if (p === 'more' && isAdmin()) getTeam(); }
 document.addEventListener('click', e => { if (menuOpen && !e.target.closest('#menu') && !e.target.closest('#mb')) openMenu(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && menuOpen) { openMenu(false); $('#mb').focus(); } });
 // swipe between the Leads pages, the same way as in Business
 let sx = 0, sy = 0, sT = 0, sOk = false;
 const sideways = el => { for (let e = el; e && e !== document.body; e = e.parentElement) { if (e.scrollWidth > e.clientWidth + 4 && /(auto|scroll)/.test(getComputedStyle(e).overflowX)) return true; } return false; };
-app.addEventListener('touchstart', e => { sOk = false; if (e.touches.length !== 1 || !S || openKey || isTech() || !GROUP.some(g => g[0] === page) || !e.target.closest('.page') || e.target.closest('input,select,textarea') || sideways(e.target)) return; sx = e.touches[0].clientX; sy = e.touches[0].clientY; sT = Date.now(); sOk = true; }, { passive: true });
+app.addEventListener('touchstart', e => { sOk = false; if (e.touches.length !== 1 || !S || openKey || !group().some(g => g[0] === page) || !e.target.closest('.page') || e.target.closest('input,select,textarea') || sideways(e.target)) return; sx = e.touches[0].clientX; sy = e.touches[0].clientY; sT = Date.now(); sOk = true; }, { passive: true });
 app.addEventListener('touchend', e => {
   if (!sOk) return; sOk = false; const p = e.changedTouches[0], dx = p.clientX - sx, dy = p.clientY - sy;
   if (Math.abs(dx) < 70 || Math.abs(dx) < 2 * Math.abs(dy) || Date.now() - sT > 800) return;
-  const n = GROUP[GROUP.findIndex(g => g[0] === page) + (dx < 0 ? 1 : -1)]; if (!n) return; go(n[0]);
+  const G = group(), n = G[G.findIndex(g => g[0] === page) + (dx < 0 ? 1 : -1)]; if (!n) return; go(n[0]);
   const m = $('.page'); if (m.animate && !matchMedia('(prefers-reduced-motion:reduce)').matches) m.animate([{ transform: `translateX(${dx < 0 ? 48 : -48}px)`, opacity: .35 }, { transform: 'none', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' });
 }, { passive: true });
 
-function login(first, msg = '', u = '') {
+function login(msg = '', u = '') {
   bizBox.classList.add('off'); document.body.classList.remove('inbiz');
-  app.innerHTML = `<div class="login"><form id="login"><img src="logo.png" alt="EcoPurify"><h1>${first ? 'Choose your password' : 'EcoPurify One'}</h1>
+  app.innerHTML = `<div class="login"><form id="login"><img src="logo.png" alt="EcoPurify"><h1>EcoPurify One</h1>
     <label class="l" for="lu">Username</label><input class="f" id="lu" autocapitalize="none" autocomplete="username" value="${esc(u)}" required>
-    ${first ? '<label class="l" for="lc">One-time code</label><input class="f" id="lc" autocapitalize="characters" autocomplete="off" required>' : ''}
-    <label class="l" for="lp">${first ? 'New password (8 or more characters)' : 'Password'}</label><input class="f" id="lp" type="password" autocomplete="${first ? 'new-password' : 'current-password'}" required>
-    <p class="err" role="alert">${esc(msg)}</p><button class="btn go w">${first ? 'Save and sign in' : 'Sign in'}</button>
-    <button type="button" class="link" id="sw">${first ? 'Back to sign in' : 'First time? Use your code'}</button></form></div>`;
+    <label class="l" for="lp">Password</label><input class="f" id="lp" type="password" autocomplete="current-password" required>
+    <p class="err" role="alert">${esc(msg)}</p><button class="btn go w">Sign in</button><p class="sub" style="text-align:center;margin:12px 0">Forgot it? Ask Abdul Rahim for a new password.</p></form></div>`;
   window.epWater && epWater($('.login'));
-  $('#sw').onclick = () => login(!first, '', $('#lu').value);
   $('#login').onsubmit = async e => {
     e.preventDefault();
     const b = $('.btn.go'), user = $('#lu').value, password = $('#lp').value; b.disabled = true; b.textContent = 'Please wait…';
-    const r = await api(first ? 'setup' : 'login', { user, password, code: first ? $('#lc').value : undefined });
-    r.ok ? begin(r) : login(first, ERR[r.error] || ERR.failed, user);
+    const r = await api('login', { user, password });
+    r.ok ? begin(r) : login(ERR[r.error] || ERR.failed, user);
   };
 }
 
@@ -219,14 +270,14 @@ function bizShow(on) {
 }
 function bizOpen(quiet) {
   let f = $('iframe', bizBox);
-  if (!f) { f = document.createElement('iframe'); f.title = 'Business'; f.src = 'business/'; f.allow = 'clipboard-write'; bizBox.append(f); window.epOneHost.state('load'); }
+  if (!f) { f = document.createElement('iframe'); f.title = 'Business'; f.src = 'business/#' + (bizWant && bizWant[0] === '#' && can(HKEY(bizWant.slice(1))) ? bizWant.slice(1) : window.epOneHost.first()); f.allow = 'clipboard-write'; bizBox.append(f); window.epOneHost.state('load'); }
   else if (quiet) return;
   else if (bizFail) { const w = f.contentWindow; if (w && w.epOneStart) w.epOneStart(); else { f.remove(); bizFail = false; bizOpen(); } }
   else setTimeout(() => { try { f.contentWindow.epRefresh && f.contentWindow.epRefresh(); } catch {} }, 0);
 }
 function bizEnd() { clearTimeout(bizT); const f = $('iframe', bizBox); if (f) { try { f.contentWindow.epOneOut(); } catch {} f.remove(); } bizBox.classList.add('off'); bizN = bizAt = 0; bizReady = bizFail = false; bizWant = null; BZ = {}; store.set('bizmenu', null); menuOpen = false; try { sessionStorage.removeItem('ep-one-token'); } catch {} }
-async function bizCount() { // how many approvals are waiting, shown on the Business tab
-  if (!boss() || page === 'biz' || Date.now() - bizAt < 300000) return;
+async function bizCount(now) { // how many approvals are waiting, shown on the Business tab
+  if (!boss() || !now && (page === 'biz' || Date.now() - bizAt < 300000)) return;
   bizAt = Date.now();
   const p = await api('biz'); if (!p.ok) return;
   try { const r = await (await fetch(window.BIZ_API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'oneAlerts', pass: p.pass }) })).json(); if (r.ok) bizBadge(r.items.length); } catch {}
@@ -240,7 +291,8 @@ function bizDo() {
   const el = d.querySelector(w[0] === '#' ? `#tabs a[href="${w}"]` : { bell: '#bell', sale: '#bSale', pay: '#bPay' }[w]); if (el) el.click();
 }
 window.epOneHost = {
-  async pass(password) { const r = await api('biz', password == null ? {} : { password }); return r.ok ? r : { ok: false, message: ERR[r.error] || ERR.failed }; },
+  can: h => can(HKEY(h)), first: () => { const k = BIZK.find(can); return FIRST[k] || k; }, has: can,
+  async pass() { const r = await api('biz'); return r.ok ? r : { ok: false, message: ERR[r.error] || ERR.failed }; },
   state(s, m) { clearTimeout(bizT); if (s === 'load') bizT = setTimeout(() => window.epOneHost.state('fail', native ? 'Business is taking too long. Check your internet. If it still does not open, update "Android System WebView" and "Chrome" in Play Store.' : 'Business is taking too long. Check your internet and try again.'), 45000);
     bizReady = s === 'ready'; bizFail = s === 'fail'; if (bizReady) setTimeout(bizDo, 0);
     bizMsg.hidden = s === 'ready'; bizMsg.innerHTML = s === 'fail' ? `<p>${esc(m)}</p><button class="btn go">Try again</button>` : '<p>Opening Business…</p>'; const b = $('button', bizMsg); if (b) b.onclick = () => { const f = $('iframe', bizBox); if (f && f.contentWindow.epOneStart) f.contentWindow.epOneStart(); else { f && f.remove(); bizShow(true); } }; },
@@ -255,13 +307,7 @@ window.epOneHost = {
     save: (n, t, b) => native.save(String(n), String(t), String(b))
   } : null
 };
-/* ---------- fingerprint lock (phone app only) ---------- */
-function lockCard() {
-  if (!native || !native.lockState) return '';
-  const s = native.lockState();
-  return `<section class="sec"><h2>Lock this app</h2><p class="sub">${s === 'on' ? 'On. The phone asks for your fingerprint, face or screen lock when you open the app.' : s === 'off' ? 'Ask for your fingerprint, face or screen lock each time the app is opened.' : "Set a screen lock in your phone's settings first, then come back here."}</p>${s === 'none' ? '' : `<button class="btn w" data-lock="${s === 'on' ? 0 : 1}" style="margin-top:14px">${s === 'on' ? 'Turn off' : 'Turn on'}</button>`}</section>`;
-}
-window.epLockDone = () => { if (page === 'more') render(); };
+window.epLockDone = phonePaint;
 
 /* ---------- one lead ---------- */
 const find = k => D.leads.find(l => l.key === k);
@@ -312,7 +358,7 @@ function openLead(k) {
     else if (r.error === 'changed') openLead(k);
     else { b.disabled = false; b.textContent = 'Save'; }
   };
-  if (!isTech()) api('history', { key: k }).then(r => {
+  if (can('leads')) api('history', { key: k }).then(r => {
     if (openKey === k && r.ok && r.items.length) $('#hist').innerHTML = '<li><b>History</b></li>' + r.items.map(h => `<li>${esc(h.what)}: ${esc(h.what === 'Follow-up' ? day(h.to) || 'cleared' : h.to || 'cleared')}<span>${esc(h.by)}, ${when(h.at)}</span></li>`).join('');
   });
 }
@@ -348,7 +394,7 @@ function jobForm({ lead, id, booked, date }) {
   const o = id ? findJob(id) : null, l = lead || {}, v = o || { type: 'Water test', date: date && date >= today() ? date : plus(1), time: '', user: J.techs.length === 1 ? J.techs[0].user : '', name: l.name || '', phone: num(l.phone || '') ? '+' + num(l.phone) : '', address: lead ? place(l) : '', instructions: '' };
   const f = (n, t, x) => `<label class="l" for="${n}">${t}</label>${x}`;
   const el = panel('job:' + (id || 'new'), o ? 'Change job' : 'New job', `${top(o ? 'Change job' : booked ? 'Book the visit' : 'New job')}
-    ${J.techs.length ? '' : `<p class="note">There are no technicians yet. ${S.me.role === 'Admin' ? 'Add one first in Account, with "Technician" access.' : 'Ask Rahim to add one.'}</p>`}
+    ${J.techs.length ? '' : `<p class="note">There are no technicians yet. ${isAdmin() ? 'Add one first in People and access, with the "My jobs" button on.' : 'Ask Abdul Rahim to add one.'}</p>`}
     ${f('ju', 'Technician', `<select class="f" id="ju"><option value="">Choose</option>${J.techs.map(t => `<option value="${esc(t.user)}"${t.user === v.user ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>`)}
     ${f('jy', 'Work', `<select class="f" id="jy">${J.types.map(t => `<option${t === v.type ? ' selected' : ''}>${t}</option>`).join('')}</select>`)}
     <div class="big" style="margin:0"><div>${f('jd', 'Date', `<input class="f" type="date" id="jd" value="${v.date}" required>`)}</div><div>${f('jh', 'Time', `<input class="f" type="time" id="jh" value="${v.time}">`)}</div></div>
@@ -378,7 +424,7 @@ function shrink(file) {
 }
 function openJob(id) {
   const j = findJob(id); if (!j) return;
-  const tech = isTech(), open = JOPEN.includes(j.status), work = tech && open, n = num(j.phone), dk = 'draft_' + id, dr = work && store.get(dk) || {}, val = k => k in dr ? dr[k] : j[k];
+  const tech = isTech() || can('myjobs') && j.user === S.me.user, open = JOPEN.includes(j.status), work = tech && open, n = num(j.phone), dk = 'draft_' + id, dr = work && store.get(dk) || {}, val = k => k in dr ? dr[k] : j[k];
   const photos = j.files.filter(f => f.kind === 'photo'), sign = j.files.find(f => f.kind === 'sign'), pic = (f, x) => `<figure><img data-pic="${esc(f.id)}" alt="Loading" ${pics[f.id] ? `src="${pics[f.id]}"` : ''}>${x ? `<button type="button" data-rm="${esc(f.id)}" aria-label="Remove photo">×</button>` : ''}</figure>`;
   const info = [['Job', j.id], ['When', (j.date === today() ? 'Today' : day(j.date)) + (j.time ? ', ' + clock(j.time) : '')], ['Technician', tech ? '' : j.tech], ['Address', j.address], ['Phone', j.phone], ['Instructions', j.instructions], ['Started', j.started && when(j.started)], ['Finished', j.finished && when(j.finished)], ['Started at', !tech && j.startAt], ...(work ? [] : [['TDS before', j.tdsBefore], ['TDS after', j.tdsAfter], ['Notes', j.notes], ['Signed by', j.signedBy]])].filter(x => x[1] !== '' && x[1]);
   const started = j.status === 'Started';
@@ -433,15 +479,14 @@ function openJob(id) {
   };
 }
 function closeLead(keep) { const e = $('#lead'); if (e) e.remove(); document.body.style.overflow = ''; openKey = null; if (!keep && S) render(); }
-addEventListener('popstate', e => { if (openKey) return closeLead(); const p = e.state && e.state.p || (isTech() ? 'jobs' : 'leads'); if (S && p !== page) { page = p; openMenu(false); render(); if (p === 'more' && S.me.role === 'Admin') getTeam(); } });
+addEventListener('popstate', e => { if (openKey) return closeLead(); const p = e.state && e.state.p || home(); if (S && p !== page) { page = p; openMenu(false); render(); if (p === 'more' && isAdmin()) getTeam(); } });
 addEventListener('keydown', e => { if (e.key === 'Escape' && openKey) history.back(); });
 
 /* ---------- taps ---------- */
 app.addEventListener('click', async e => {
   const a = e.target.closest('#tabs a'); if (a) { e.preventDefault(); return goBiz(a.getAttribute('href')); }
   const t = e.target.closest('button'); if (!t) return;
-  if (t.dataset.lock) native.lockSet(t.dataset.lock === "1");
-  else if ('job' in t.dataset) openJob(t.closest('.lead').dataset.j);
+  if ('job' in t.dataset) openJob(t.closest('.lead').dataset.j);
   else if ('newjob' in t.dataset) jobForm({});
   else if (t.dataset.jf) { jf = t.dataset.jf; render(); }
   else if (t.dataset.tab) { tab = t.dataset.tab; render(); }
@@ -451,26 +496,32 @@ app.addEventListener('click', async e => {
   else if ('open' in t.dataset) openLead(t.closest('.lead').dataset.k);
   else if (t.id === 'ref') load(true);
   else if (t.id === 'out') { api('logout'); signOut(); }
+  else if (t.dataset.acc) t.setAttribute('aria-checked', t.getAttribute('aria-checked') !== 'true');
+  else if (t.dataset.preset) t.closest('form').querySelectorAll('[data-acc]').forEach(b => b.setAttribute('aria-checked', PRESET[t.dataset.preset].includes(b.dataset.acc)));
+  else if (t.dataset.make) { const c = 'abcdefghjkmnpqrstuvwxyz23456789', b = crypto.getRandomValues(new Uint32Array(10)); $('#' + t.dataset.make).value = [...b].map(x => c[x % c.length]).join(''); }
+  else if ('edit' in t.dataset) { const u = t.closest('.user').dataset.u; edit = edit === u ? null : u; render(); const el = $(`.user.open`); if (el) el.scrollIntoView({ block: 'nearest' }); }
+  else if ('copy' in t.dataset) { const x = `EcoPurify One\nApp for Android: https://one.ecopurify.io/EcoPurify-One.apk\niPhone or laptop: https://one.ecopurify.io\nUsername: ${made.user}\nPassword: ${made.password}`; try { await navigator.clipboard.writeText(x); } catch { const a = document.createElement('textarea'); a.value = x; document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); } toast('Copied. Paste it in WhatsApp.'); }
   else if (t.dataset.t) {
     const user = t.closest('.user').dataset.u, op = t.dataset.t;
-    if (op === 'code' && !t.dataset.sure) { t.dataset.sure = 1; t.textContent = 'Tap again to confirm'; return; }
-    t.disabled = true; teamDone(await api('teamSave', { op, user }), user);
+    if (op === 'off' && !t.dataset.sure) { t.dataset.sure = 1; t.textContent = 'Tap again to switch off'; return; }
+    t.disabled = true; if (await saveTeam({ op, user })) toast(op === 'off' ? 'Switched off. They are signed out.' : 'Switched on');
   }
 });
 app.addEventListener('submit', async e => {
-  if (e.target.id !== 'add') return; e.preventDefault();
-  const user = $('#au').value.trim().toLowerCase(); $('#add button').disabled = true;
-  const r = await api('teamSave', { op: 'add', user, name: $('#an').value, role: $('#ar').value });
-  if (r.ok) { teamDone(r, user); load(); } else { $('#add button').disabled = false; toast(ERR[r.error] || ERR.failed); }
+  const f = e.target; if (!team || !(f.id === 'add' || 'save' in f.dataset || 'pass' in f.dataset)) return; e.preventDefault();
+  const b = $('button.w', f), add = f.id === 'add', user = add ? $('#au').value.trim().toLowerCase() : f.closest('.user').dataset.u, old = team.find(x => x.user === user) || {}; b.disabled = true;
+  const o = add ? { op: 'add', user, name: $('#an').value, password: $('#ap').value, access: picked(f) } : 'save' in f.dataset ? { op: 'save', user, name: $('#en').value, access: picked(f) } : { op: 'pass', user, password: $('#ep2').value };
+  if (await saveTeam(o)) {
+    if (o.password) made = { new: add, user, name: add ? o.name.trim() : old.name, password: o.password }; else toast('Saved. It works at once.');
+    edit = null; render(); if (o.password) scrollTo(0, 0); if (user === S.me.user || add) load();
+  } else b.disabled = false;
 });
-app.addEventListener('change', async e => {
-  const user = e.target.dataset.role; if (!user) return;
-  e.target.disabled = true;
-  const r = await api('teamSave', { op: 'role', user, role: e.target.value });
-  if (r.ok) { teamDone(r, user); load(); toast('Access changed. They sign in again to use it.'); } else { toast(ERR[r.error] || ERR.failed); getTeam(); }
-});
-async function getTeam() { const r = await api('team'); if (r.ok) { team = r.team; if (page === 'more' && !($('#an') || {}).value) render(); } }
-function teamDone(r, user) { if (!r.ok) return toast(ERR[r.error] || ERR.failed), render(); team = r.team; newCode = r.code ? { user, code: r.code } : null; if (S) { render(); scrollTo(0, 0); } }
+async function saveTeam(o) {
+  const r = await api('teamSave', o);
+  if (!r.ok) { toast(ERR[r.error] || ERR.failed); return false; }
+  team = r.team; if (r.warn) toast(ERR[r.warn]); bizAt = 0; bizCount(true); render(); return true; // the count also tells the dashboard about the change
+}
+async function getTeam() { const r = await api('team'); if (r.ok) { team = r.team; if (page === 'more' && !edit && !($('#an') || {}).value && !($('#ap') || {}).value) render(); } }
 app.addEventListener('input', e => { if (e.target.id === 'q') { q = e.target.value; $('#list').innerHTML = list(); } });
 app.addEventListener('change', async e => {
   const t = e.target;
