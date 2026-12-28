@@ -1,6 +1,8 @@
 package io.ecopurify.sales;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.KeyguardManager;
 import android.content.ClipData;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
@@ -9,20 +11,28 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.MediaStore;
 import android.os.Bundle;
+import android.util.Base64;
+import android.util.Log;
+import android.view.Gravity;
 import android.view.View;
+import android.view.WindowManager;
 import android.view.WindowInsets;
 import android.webkit.*;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 import java.io.File;
 
 /** Shows EcoPurify One from GitHub, so changes there reach every phone without a new APK. */
 public class Main extends Activity {
-    static final String HOME = "https://business.ecopurify.io/one/";
-    WebView web;
+    static final String HOME = "https://one.ecopurify.io/";
+    WebView web; FrameLayout frame;
     GeolocationPermissions.Callback geo; String geoOrigin;
     ValueCallback<Uri[]> pick; File shot;
     static long gone; static boolean clean;
+    static boolean open; static long left; View cover; boolean wantLock, asking;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -31,6 +41,7 @@ public class Main extends Activity {
         box.setBackgroundColor(Color.WHITE);
         box.addView(web);
         setContentView(box);
+        frame = box;
         if (Build.VERSION.SDK_INT >= 30) box.setOnApplyWindowInsetsListener((v, in) -> {
             android.graphics.Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
             v.setPadding(i.left, i.top, i.right, i.bottom);
@@ -92,6 +103,13 @@ public class Main extends Activity {
         }
     }
     @Override protected void onActivityResult(int code, int result, Intent data) {
+        if (code == 4) { asking = false; if (result == RESULT_OK) { open = true; uncover(); } return; }
+        if (code == 5) {
+            asking = false;
+            if (result == RESULT_OK) { Alerts.prefs(this).edit().putBoolean("lock", wantLock).apply(); open = true; say(wantLock ? "The app is now locked with your phone's lock" : "App lock is off"); }
+            if (web != null) web.evaluateJavascript("window.epLockDone&&epLockDone()", null);
+            return;
+        }
         if (code != 3 || pick == null) return;
         Uri u = result != RESULT_OK ? null : data != null && data.getData() != null ? data.getData() : shot != null && shot.length() > 0 ? Shots.uri(shot) : null;
         pick.onReceiveValue(u == null ? null : new Uri[]{u});
@@ -100,13 +118,50 @@ public class Main extends Activity {
 
     /** Only our own page runs inside the app. Calls, WhatsApp and other links open in their own apps. */
     boolean leave(Uri u) {
-        if (u.toString().startsWith(HOME)) return false;
+        if (u.toString().startsWith(HOME) && !String.valueOf(u.getPath()).matches(".*\\.(pdf|apk)")) return false;
         String s = String.valueOf(u.getScheme());
         if (!s.equals("tel") && !s.equals("https") && !s.equals("mailto")) return true;
         try { startActivity(new Intent(s.equals("tel") ? Intent.ACTION_DIAL : Intent.ACTION_VIEW, u)); }
         catch (ActivityNotFoundException e) { Toast.makeText(this, "No app on this phone can open that", Toast.LENGTH_SHORT).show(); }
         return true;
     }
+
+    void say(String m) { Toast.makeText(this, m, Toast.LENGTH_LONG).show(); }
+
+    void saved(String name, String type, Uri u) {
+        if (isFinishing()) return;
+        new AlertDialog.Builder(this).setTitle(Build.VERSION.SDK_INT >= 29 ? "Saved in Downloads" : "File is ready").setMessage(name)
+            .setPositiveButton("Share", (d, w) -> go(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share " + name), u))
+            .setNegativeButton("Open", (d, w) -> go(new Intent(Intent.ACTION_VIEW).setDataAndType(u, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), u))
+            .setNeutralButton("Close", null).show();
+    }
+    void go(Intent i, Uri u) { i.setClipData(ClipData.newRawUri("", u)); i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); try { startActivity(i); } catch (RuntimeException e) { say("No app on this phone can open that"); } }
+
+    /* ---------- app lock: the phone's own fingerprint, face or screen lock ---------- */
+    boolean secure() { return ((KeyguardManager) getSystemService(KEYGUARD_SERVICE)).isDeviceSecure(); }
+    @SuppressWarnings("deprecation") void ask(int code) {
+        if (asking) return;
+        Intent i = ((KeyguardManager) getSystemService(KEYGUARD_SERVICE)).createConfirmDeviceCredentialIntent("EcoPurify One", code == 4 ? "Unlock to open the app" : "Confirm it is you");
+        if (i == null) { if (code == 4) { open = true; uncover(); } return; } // the screen lock was removed from the phone
+        asking = true; startActivityForResult(i, code);
+    }
+    void uncover() { if (cover != null) { frame.removeView(cover); cover = null; } getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE); if (web != null) web.setVisibility(View.VISIBLE); }
+    void cover() {
+        if (cover != null) return;
+        web.setVisibility(View.INVISIBLE);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); l.setGravity(Gravity.CENTER); l.setBackgroundColor(Color.WHITE); l.setClickable(true);
+        TextView t = new TextView(this); t.setText("EcoPurify One is locked"); t.setTextSize(20); t.setTextColor(0xff2b3142); t.setPadding(0, 0, 0, 40); t.setGravity(Gravity.CENTER);
+        Button b = new Button(this); b.setText("Unlock"); b.setOnClickListener(v -> ask(4));
+        l.addView(t); l.addView(b, new LinearLayout.LayoutParams(-2, -2)); frame.addView(l, new FrameLayout.LayoutParams(-1, -1)); cover = l;
+    }
+    @Override protected void onStart() {
+        super.onStart();
+        if (!Alerts.prefs(this).getBoolean("lock", false)) return;
+        if (open && android.os.SystemClock.elapsedRealtime() - left > 60000 && pick == null && !asking) open = false; // coming back within a minute needs no unlock
+        if (!open) { cover(); ask(4); }
+    }
+    @Override protected void onStop() { super.onStop(); if (!asking) left = android.os.SystemClock.elapsedRealtime(); }
 
     void offline() {
         web.loadDataWithBaseURL(null, "<meta name=viewport content='width=device-width'><body style='font:17px sans-serif;text-align:center;padding:35% 24px;color:#2b3142'><b>No connection</b><p>Check your internet, then try again.</p><a style='display:inline-block;background:#0049ac;color:#fff;padding:14px 28px;border-radius:12px;text-decoration:none' href='" + HOME + "'>Try again</a>", "text/html", "utf-8", null);
@@ -120,15 +175,26 @@ public class Main extends Activity {
             if (!api.startsWith("https://script.google.com/macros/s/")) return;
             Alerts.prefs(Main.this).edit().putString("token", token).putString("api", api).apply();
         }
-        @JavascriptInterface public void signedOut() { Alerts.prefs(Main.this).edit().clear().apply(); }
-        /** The business dashboard keeps its own app, with fingerprint and saved PDFs. Without it, the browser opens. */
-        @JavascriptInterface public void openBusiness() {
-            runOnUiThread(() -> {
-                Intent i = getPackageManager().getLaunchIntentForPackage("io.ecopurify.business");
-                if (i == null) i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://business.ecopurify.io/"));
-                try { startActivity(i); } catch (ActivityNotFoundException e) { Toast.makeText(Main.this, "No browser found on this phone", Toast.LENGTH_SHORT).show(); }
-            });
+        @JavascriptInterface public void signedOut() { Alerts.signedOut(Main.this); }
+        /** The address of the dashboard's script, for people who may open Business. Empty for everyone else. */
+        @JavascriptInterface public void business(String api) {
+            if (!api.isEmpty() && !api.startsWith("https://script.google.com/macros/s/")) return;
+            Alerts.prefs(Main.this).edit().putString("biz", api).apply();
         }
+        /** Approvals already seen on screen do not need an alert. */
+        @JavascriptInterface public void bizSeen(String keys) { Alerts.bizSeen(Main.this, keys); }
+        /** Invoices, quotations and other files made in Business. */
+        @JavascriptInterface public void save(String name, String type, String data) {
+            try {
+                String n = name.replaceAll("[^\\p{L}\\p{N}._ ()-]", "_"); if (n.isEmpty() || n.startsWith(".")) n = "EcoPurify file";
+                String t = type.contains(";") ? type.substring(0, type.indexOf(';')) : type;
+                Uri u = Shots.keep(Main.this, n, t, Base64.decode(data, Base64.DEFAULT));
+                final String nn = n;
+                runOnUiThread(() -> saved(nn, t, u));
+            } catch (Exception e) { Log.w("EcoSales", "file not saved", e); runOnUiThread(() -> say("The file could not be saved")); }
+        }
+        @JavascriptInterface public String lockState() { return !secure() ? "none" : Alerts.prefs(Main.this).getBoolean("lock", false) ? "on" : "off"; }
+        @JavascriptInterface public void lockSet(boolean on) { runOnUiThread(() -> { wantLock = on; ask(5); }); }
         /** Leads already seen on screen do not need an alert. */
         @JavascriptInterface public void seen(double at) { Alerts.prefs(Main.this).edit().putLong("since", (long) at).apply(); }
     }

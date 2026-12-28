@@ -385,7 +385,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && openKey) history.ba
 /* ---------- taps ---------- */
 app.addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return;
-  if (t.dataset.lock) native.lockSet(t.dataset.lock === '1');
+  if (t.dataset.lock) native.lockSet(t.dataset.lock === "1");
   else if ('job' in t.dataset) openJob(t.closest('.lead').dataset.j);
   else if ('newjob' in t.dataset) jobForm({});
   else if (t.dataset.jf) { jf = t.dataset.jf; render(); }
