@@ -1,0 +1,135 @@
+package io.ecopurify.sales;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.MediaStore;
+import android.os.Bundle;
+import android.view.View;
+import android.view.WindowInsets;
+import android.webkit.*;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+import java.io.File;
+
+/** Shows EcoPurify One from GitHub, so changes there reach every phone without a new APK. */
+public class Main extends Activity {
+    static final String HOME = "https://business.ecopurify.io/one/";
+    WebView web;
+    GeolocationPermissions.Callback geo; String geoOrigin;
+    ValueCallback<Uri[]> pick; File shot;
+    static long gone; static boolean clean;
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        web = new WebView(this);
+        final FrameLayout box = new FrameLayout(this);
+        box.setBackgroundColor(Color.WHITE);
+        box.addView(web);
+        setContentView(box);
+        if (Build.VERSION.SDK_INT >= 30) box.setOnApplyWindowInsetsListener((v, in) -> {
+            android.graphics.Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            v.setPadding(i.left, i.top, i.right, i.bottom);
+            return WindowInsets.CONSUMED;
+        });
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        web.addJavascriptInterface(new Bridge(), "EcoSales");
+        s.setGeolocationEnabled(true);
+        web.setWebChromeClient(new WebChromeClient() {
+            /** Location is only given to our own page, and only when someone taps a location button. */
+            @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) {
+                if (!HOME.startsWith(origin)) { cb.invoke(origin, false, false); return; }
+                if (checkSelfPermission("android.permission.ACCESS_FINE_LOCATION") == 0) { cb.invoke(origin, true, false); return; }
+                geoOrigin = origin; geo = cb;
+                requestPermissions(new String[]{"android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION"}, 2);
+            }
+            @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (pick != null) pick.onReceiveValue(null);
+                pick = cb;
+                Intent gallery = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+                Intent all = Intent.createChooser(gallery, "Add a photo");
+                Intent cam = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                shot = Shots.fresh(Main.this);
+                Uri out = Shots.uri(shot);
+                cam.putExtra(MediaStore.EXTRA_OUTPUT, out).setClipData(ClipData.newRawUri("", out));
+                cam.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if (cam.resolveActivity(getPackageManager()) != null) all.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{cam});
+                try { startActivityForResult(all, 3); } catch (RuntimeException e) { pick.onReceiveValue(null); pick = null; }
+                return true;
+            }
+        });
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return leave(r.getUrl()); }
+            /** The phone may stop the page to free memory. Load it again instead of closing the app; if it stops again at once, say so. */
+            @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                box.removeView(v); v.destroy(); web = null;
+                long now = System.currentTimeMillis(); boolean again = now - gone < 60000; gone = now;
+                if (again) { Toast.makeText(Main.this, "The page could not open. Update \"Android System WebView\" in Play Store, then try again.", Toast.LENGTH_LONG).show(); finish(); }
+                else { clean = true; recreate(); }
+                return true;
+            }
+            @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) { if (r.isForMainFrame()) offline(); }
+        });
+        if (b == null || clean || web.restoreState(b) == null) web.loadUrl(HOME);
+        clean = false;
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0)
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+        try { Alerts.schedule(this); } catch (RuntimeException e) { android.util.Log.w("EcoSales", "alerts are off", e); } // the app must open even if alerts cannot run
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+        if (code == 2 && geo != null) {
+            geo.invoke(geoOrigin, checkSelfPermission("android.permission.ACCESS_COARSE_LOCATION") == 0 || checkSelfPermission("android.permission.ACCESS_FINE_LOCATION") == 0, false);
+            geo = null;
+        }
+    }
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        if (code != 3 || pick == null) return;
+        Uri u = result != RESULT_OK ? null : data != null && data.getData() != null ? data.getData() : shot != null && shot.length() > 0 ? Shots.uri(shot) : null;
+        pick.onReceiveValue(u == null ? null : new Uri[]{u});
+        pick = null;
+    }
+
+    /** Only our own page runs inside the app. Calls, WhatsApp and other links open in their own apps. */
+    boolean leave(Uri u) {
+        if (u.toString().startsWith(HOME)) return false;
+        String s = String.valueOf(u.getScheme());
+        if (!s.equals("tel") && !s.equals("https") && !s.equals("mailto")) return true;
+        try { startActivity(new Intent(s.equals("tel") ? Intent.ACTION_DIAL : Intent.ACTION_VIEW, u)); }
+        catch (ActivityNotFoundException e) { Toast.makeText(this, "No app on this phone can open that", Toast.LENGTH_SHORT).show(); }
+        return true;
+    }
+
+    void offline() {
+        web.loadDataWithBaseURL(null, "<meta name=viewport content='width=device-width'><body style='font:17px sans-serif;text-align:center;padding:35% 24px;color:#2b3142'><b>No connection</b><p>Check your internet, then try again.</p><a style='display:inline-block;background:#0049ac;color:#fff;padding:14px 28px;border-radius:12px;text-decoration:none' href='" + HOME + "'>Try again</a>", "text/html", "utf-8", null);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); if (web != null) web.saveState(b); }
+    @Override public void onBackPressed() { if (web != null && web.canGoBack()) web.goBack(); else super.onBackPressed(); }
+
+    class Bridge {
+        @JavascriptInterface public void signedIn(String token, String api) {
+            if (!api.startsWith("https://script.google.com/macros/s/")) return;
+            Alerts.prefs(Main.this).edit().putString("token", token).putString("api", api).apply();
+        }
+        @JavascriptInterface public void signedOut() { Alerts.prefs(Main.this).edit().clear().apply(); }
+        /** The business dashboard keeps its own app, with fingerprint and saved PDFs. Without it, the browser opens. */
+        @JavascriptInterface public void openBusiness() {
+            runOnUiThread(() -> {
+                Intent i = getPackageManager().getLaunchIntentForPackage("io.ecopurify.business");
+                if (i == null) i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://business.ecopurify.io/"));
+                try { startActivity(i); } catch (ActivityNotFoundException e) { Toast.makeText(Main.this, "No browser found on this phone", Toast.LENGTH_SHORT).show(); }
+            });
+        }
+        /** Leads already seen on screen do not need an alert. */
+        @JavascriptInterface public void seen(double at) { Alerts.prefs(Main.this).edit().putLong("since", (long) at).apply(); }
+    }
+}

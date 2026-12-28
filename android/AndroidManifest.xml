@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.ecopurify.sales" android:versionCode="4" android:versionName="2.2">
+<uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/>
+<uses-permission android:name="android.permission.INTERNET"/>
+<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+<uses-feature android:name="android.hardware.location.gps" android:required="false"/>
+<queries><package android:name="io.ecopurify.business"/><intent><action android:name="android.media.action.IMAGE_CAPTURE"/></intent></queries>
+<application android:label="@string/app" android:icon="@mipmap/ic" android:theme="@style/T" android:allowBackup="false" android:usesCleartextTraffic="false">
+<activity android:name=".Main" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode">
+<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+<service android:name=".Alerts" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>
+<provider android:name=".Shots" android:authorities="io.ecopurify.sales.shots" android:exported="false" android:grantUriPermissions="true"/>
+</application></manifest>
