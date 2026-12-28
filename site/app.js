@@ -53,7 +53,7 @@ let tt; const toast = m => { const t = $('#toast'); t.textContent = m; t.classLi
 const native = window.EcoSales;
 function tellPhone() { if (!S || !native) return; native.signedIn(S.token, window.API); native.business && native.business(boss() ? window.BIZ_API : ''); }
 function begin(r) { S = { token: r.token, me: r.me }; store.set('session', S); tellPhone(); page = home(); render(); load(true); }
-function signOut() { bizEnd(); S = null; D = { leads: [], statuses: [], people: [] }; J = { jobs: [], techs: [], types: [] }; pics = {}; team = openKey = made = edit = null; askedPhone = false; $('#phs') && $('#phs').remove(); stamp = 0;['session', 'data', 'jobs', 'stamp'].forEach(k => store.set(k, null)); store.keys().forEach(k => k.indexOf('draft_') === 0 && store.set(k, null)); native && native.signedOut(); render(); }
+function signOut() { bizEnd(); S = null; D = { leads: [], statuses: [], people: [] }; J = { jobs: [], techs: [], types: [] }; pics = {}; team = openKey = made = edit = null; askedPhone = false; $('#phs') && $('#phs').remove(); askEnd(); stamp = 0;['session', 'data', 'jobs', 'stamp'].forEach(k => store.set(k, null)); store.keys().forEach(k => k.indexOf('draft_') === 0 && store.set(k, null)); native && native.signedOut(); render(); }
 
 function newMe(me) { // access may have been changed since the last look
   const was = JSON.stringify([S.me.role, S.me.access]), first = !S.me.access; S.me = me; store.set('session', S);
@@ -252,7 +252,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && menuOpen) 
 const G2 = d => { const G = group(); return G[G.findIndex(g => g[0] === page) + d]; };
 let peek = null, stale = false; const unpeek = () => { if (peek) { peek.remove(); peek = null; } };
 epSwipe(document, {
-  on: t => S && !menuOpen && (openKey ? !!t.closest('.panel') : group().some(g => g[0] === page) && !!t.closest('main.page')),
+  on: t => S && !menuOpen && !$('#ask') && (openKey ? !!t.closest('.panel') : group().some(g => g[0] === page) && !!t.closest('main.page')),
   has: d => openKey ? d < 0 : !!G2(d), el: () => openKey ? $('.panel') : $('#app > main.page'),
   begin(d) { unpeek(); if (openKey || !d) return; const was = page, k = G2(d)[0]; page = k; peek = document.createElement('div'); peek.className = 'peek'; peek.style.top = $('.top').getBoundingClientRect().bottom + 'px'; peek.innerHTML = `<main class="page">${strip()}${P[k]()}</main>`; peek.dataset.d = d; page = was; peek.querySelectorAll('[id]').forEach(e => e.removeAttribute('id')); peek.style.transform = `translate3d(${d * innerWidth}px,0,0)`; app.append(peek); },
   move(x, W) { if (peek) peek.style.transform = `translate3d(${x + peek.dataset.d * W}px,0,0)`; },
@@ -322,6 +322,32 @@ window.epOneHost = {
   } : null
 };
 window.epLockDone = phonePaint;
+
+/* ---------- after a call or WhatsApp: how did it go? One tap updates the lead ---------- */
+const askEnd = () => { const e = $('#ask'); if (e) e.remove(); };
+function askResult(k) {
+  const l = find(k); if (!l || !can('leads')) return; askEnd();
+  let pick = ''; const el = document.createElement('div'); el.className = 'sheet low'; el.id = 'ask'; document.body.append(el);
+  const paint = () => { el.innerHTML = `<div class="pbox" role="dialog" aria-modal="true" aria-label="Result of the call"><h2>${pick ? 'When to try again?' : 'How did it go with ' + esc(l.name || 'this lead') + '?'}</h2><div class="res">${pick ? [['0', 'Later today'], ['1', 'Tomorrow'], ['3', 'In 3 days'], ['7', 'In a week']].map(([d, t]) => `<button type="button" data-day="${d}">${t}</button>`).join('') : D.statuses.map(x => `<button type="button" class="st" data-s="${esc(x)}">${esc(x)}</button>`).join('')}</div><button type="button" class="link" data-no>${pick ? 'Save without a date' : 'Not now'}</button></div>`; };
+  const done = async set => {
+    askEnd(); const r = await save(find(k) || l, set); if (!r.ok) return;
+    toast(`${l.name}: ${set.status}, saved`);
+    if (set.status === 'Survey booked' && num(l.phone) && !jobsOf(l).some(j => JOPEN.includes(j.status))) { if (!openKey) render(); return jobForm({ lead: r.lead, booked: true, date: r.lead.follow }); }
+    openKey === k ? openLead(k) : openKey || render();
+  };
+  el.onclick = e => {
+    const b = e.target.closest('button'); if (e.target === el) return askEnd(); if (!b) return;
+    if (b.dataset.s) { if (b.dataset.s === 'Not responding' || b.dataset.s === 'Follow-up') { pick = b.dataset.s; return paint(); } return done({ status: b.dataset.s }); }
+    if (b.dataset.day) return done({ status: pick, follow: plus(+b.dataset.day) });
+    pick ? done({ status: pick }) : askEnd();
+  };
+  paint();
+}
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[href^="tel:"],a[href^="https://wa.me/"]'); if (!a || !S) return;
+  const c = a.closest('.ld'), k = c ? c.dataset.k : openKey && find(openKey) && a.closest('.panel') ? openKey : '';
+  if (k) setTimeout(() => askResult(k), 700); // it waits here until the person comes back from the call
+});
 
 /* ---------- one lead ---------- */
 const find = k => D.leads.find(l => l.key === k);

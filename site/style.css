@@ -263,3 +263,7 @@ main.page{min-height:calc(100vh - var(--hh) - var(--st));min-height:calc(100dvh 
 .lead.ld{align-content:start}.ld .act{align-items:start;align-self:end}.list{align-items:stretch}.save{background:#f3f8ff}
 .peek>main{pointer-events:none}
 @media(max-height:480px){.login{align-content:center;padding-top:12px;padding-bottom:12px}.login img{width:120px;margin-bottom:2px}.login form{padding:14px 22px 16px}.login label.l{margin-top:7px;margin-bottom:3px}.login .btn{margin-top:12px}.login .f{min-height:38px}}
+
+/* result of a call */
+.sheet.low{align-items:flex-end;justify-content:center;padding:12px;padding-bottom:calc(12px + var(--sb));z-index:12}.low .pbox{animation:epUp .22s cubic-bezier(.2,.8,.2,1)}.low .pbox h2{font-size:15px;overflow-wrap:anywhere;margin-bottom:12px}@keyframes epUp{from{transform:translate3d(0,60px,0);opacity:0}}
+.res{display:grid;grid-template-columns:1fr 1fr;gap:8px}.res button{min-height:44px;border-radius:12px;border:1px solid #0d2f661f;background:#fff;font:700 13px/1.2 var(--mont);text-align:center;padding:8px;color:var(--ink)}.res .st{background-image:none!important;padding:8px!important}
