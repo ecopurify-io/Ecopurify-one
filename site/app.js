@@ -37,7 +37,7 @@ const HKEY = h => ({ documents: 'docs', records: 'records', sales: 'sales', acti
 const isAdmin = () => S && S.me.role === 'Admin', can = k => !!S && (isAdmin() ? k !== 'myjobs' : (S.me.access || []).includes(k));
 const isTech = () => S && !can('jobs'), boss = () => S && BIZK.some(can);
 const group = () => GROUP.filter(([k]) => k === 'leads' || k === 'day' ? can('leads') : k === 'jobs' ? can('jobs') || can('myjobs') : can('reports'));
-const home = () => (group()[0] || [boss() ? 'biz' : 'more'])[0];
+const home = () => isAdmin() ? 'biz' : (group()[0] || [boss() ? 'biz' : 'more'])[0];
 
 async function api(action, body = {}) {
   let r;
@@ -228,11 +228,11 @@ const num2 = () => ({ day: can('leads') ? D.leads.filter(l => !l.status || due(l
 function shell() {
   const c = num2(), all = c.day + c.jobs + (boss() ? bizN : 0), bz = page === 'biz', G = group(), inG = G.some(g => g[0] === page), jt = isTech() ? 'My jobs' : 'Jobs';
   const item = (k, t, n) => `<button data-page="${k}"${page === k ? ' class="on" aria-current="page"' : ''}>${t}${n ? ` (${n})` : ''}</button>`;
+  const leads = `${can('leads') ? `<button data-page="leads" id="tLead"${inG ? ' class="on"' : ''}>Leads</button>${inG ? `<div class="subs">${G.map(([k, t]) => item(k, k === 'leads' ? 'All leads' : k === 'jobs' ? jt : t, c[k])).join('')}</div>` : ''}` : G.map(([k, t]) => item(k, k === 'jobs' ? jt : t, c[k])).join('')}`, bizs = `${boss() ? `<div id="tabs">${BZ.html || FULL}</div>` : ''}`; // the master login has Business first
   return `<header class="top"><div class="bar"><button id="mb" aria-expanded="${menuOpen}" aria-controls="menu" aria-label="Menu"><i></i><span id="mt">${esc(bz ? BZ.title || 'Business' : page === 'jobs' ? jt : TITLE[page])}</span>${all ? `<b>${all}</b>` : ''}</button>
       <img src="logo.png" alt="EcoPurify"><span class="a">${isAdmin() || can('sales') || can('petty') || can('docs') ? `<button id="bell" class="${bizN ? 'hot' : ''}" data-do="bell" aria-label="${bizN ? bizN + ' waiting for approval' : 'Approvals'}">${I.bell}${bizN ? `<b>${bizN}</b>` : ''}</button>` : ''}${bz ? `${BZ.sale && can('sales') ? '<button class="p" data-do="sale"><s>Add </s>sale</button>' : ''}${BZ.pay ? '<button data-do="pay"><s>Add </s>payment</button>' : ''}` : `${page === 'jobs' && !isTech() ? '<button class="p" data-newjob><s>New </s>job</button>' : ''}<button class="${busy ? 'spin' : ''}" id="ref" aria-label="Refresh">${I.ref}</button>`}</span></div>
     <nav id="menu" aria-label="Pages"${menuOpen ? ' class="open"' : ''}><p id="who">${esc(S.me.name)}${isAdmin() ? ', master access' : ''}</p>
-      ${can('leads') ? `<button data-page="leads" id="tLead"${inG ? ' class="on"' : ''}>Leads</button>${inG ? `<div class="subs">${G.map(([k, t]) => item(k, k === 'leads' ? 'All leads' : k === 'jobs' ? jt : t, c[k])).join('')}</div>` : ''}` : G.map(([k, t]) => item(k, k === 'jobs' ? jt : t, c[k])).join('')}
-      ${boss() ? `<div id="tabs">${BZ.html || FULL}</div>` : ''}${item('more', isAdmin() ? 'People and access' : 'Account')}<button id="out">Log out</button></nav></header>`;
+      ${isAdmin() ? bizs + leads : leads + bizs}${item('more', isAdmin() ? 'People and access' : 'Account')}<button id="out">Log out</button></nav></header>`;
 }
 function tidyMenu() { // outside Business nothing there is marked; the document types show only while making a document
   const t = $('#tabs'); if (!t) return;
@@ -591,5 +591,6 @@ setInterval(() => { if (!document.hidden) checkVersion(); }, 600000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { load(); checkVersion(); } });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 tellPhone();
+if (S) page = home();
 render(); if (S) load(!D.leads.length); checkVersion();
 })();
