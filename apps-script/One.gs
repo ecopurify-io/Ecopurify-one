@@ -1,18 +1,19 @@
-// EcoPurify One: one app for sales and technicians. The login decides what each person can see.
+// EcoPurify One: one app for the whole team. The master login makes the users and chooses which buttons each one has.
 // Leads, jobs and places stay in this sheet; job photos and signatures go to a private Drive folder. Passwords are stored only as salted hashes in Script Properties.
 const SALES_STATUSES = ['Not responding', 'Declined', 'Follow-up', 'Interested', 'Survey booked', 'Confirmed'];
 const SALES_DAY = 86400000;
-const ONE_ROLES = ['Admin', 'Director', 'Sales', 'Technician'];
+// The buttons the master login can give. The last seven belong to the business dashboard.
+const ONE_KEYS = ['leads', 'jobs', 'reports', 'myjobs', 'biz', 'docs', 'records', 'sales', 'activity', 'petty', 'downloads'];
+const ONE_BIZ = ONE_KEYS.slice(4);
 
 function salesApi_(d) {
   try {
     const a = String(d.action || '');
     if (a === 'login') return reply_(salesLogin_(d));
-    if (a === 'setup') return reply_(salesSetPassword_(d));
     const me = salesAuth_(d.token);
     if (!me) return reply_({ ok: false, error: 'signin' });
     if (a === 'logout') { PropertiesService.getScriptProperties().deleteProperty('S_' + salesHash_(d.token)); return reply_({ ok: true }); }
-    // Open to technicians too, but each of these checks that the job is theirs.
+    // Each of these checks that the job is theirs, unless they have the Jobs button.
     if (a === 'check') return reply_(oneCheck_(me, d));
     if (a === 'jobs') return reply_(oneJobs_(me));
     if (a === 'work') return reply_(oneWork_(me, d));
@@ -20,17 +21,14 @@ function salesApi_(d) {
     if (a === 'fileAdd') return reply_(oneFileAdd_(me, d));
     if (a === 'fileGet') return reply_(oneFileGet_(me, d));
     if (a === 'fileRemove') return reply_(oneFileRemove_(me, d));
-    if (me.role === 'Technician') return reply_({ ok: false, error: 'notallowed' });
-    // Office only from here.
-    if (a === 'leads') return reply_(salesList_(me));
-    if (a === 'job') return reply_(oneJobSave_(me, d));
-    if (a === 'save') return reply_(salesSave_(me, d));
-    if (a === 'history') return reply_(salesHistory_(d));
-    if (a === 'biz') return reply_(onePass_(me, d));
-    if (me.role === 'Admin') {
-      if (a === 'team') return reply_({ ok: true, team: salesTeam_() });
-      if (a === 'teamSave') return reply_(salesTeamSave_(me, d));
-    }
+    // The rest need their own button.
+    if (a === 'leads' && (oneCan_(me, 'leads') || oneCan_(me, 'reports'))) return reply_(salesList_(me));
+    if (a === 'save' && oneCan_(me, 'leads')) return reply_(salesSave_(me, d));
+    if (a === 'history' && oneCan_(me, 'leads')) return reply_(salesHistory_(d));
+    if (a === 'job' && oneCan_(me, 'jobs')) return reply_(oneJobSave_(me, d));
+    if (a === 'biz' && ONE_BIZ.some(function (k) { return oneCan_(me, k); })) return reply_(onePass_(me));
+    if (a === 'team' && me.role === 'Admin') return reply_({ ok: true, team: salesTeam_() });
+    if (a === 'teamSave' && me.role === 'Admin') return reply_(salesTeamSave_(me, d));
     return reply_({ ok: false, error: 'notallowed' });
   } catch (err) {
     console.error(err && err.stack || err);
@@ -40,6 +38,13 @@ function salesApi_(d) {
 
 /* ---------- people and sign-in ---------- */
 function salesUsers_() { return JSON.parse(PropertiesService.getScriptProperties().getProperty('SALES_USERS') || '{}'); }
+function oneAccess_(u) { // users made before the buttons existed keep what their old role gave
+  if (u.role === 'Admin') return ONE_KEYS.filter(function (k) { return k !== 'myjobs'; });
+  if (u.access) return u.access;
+  return u.role === 'Director' ? ONE_KEYS.filter(function (k) { return k !== 'myjobs'; }) : u.role === 'Sales' ? ['leads', 'jobs', 'reports'] : ['myjobs'];
+}
+function oneMe_(u, user) { return { user: u, name: user.name, role: user.role === 'Admin' ? 'Admin' : 'User', access: oneAccess_(user) }; }
+function oneCan_(me, k) { return me.access.indexOf(k) >= 0; }
 function salesPutUsers_(u) { PropertiesService.getScriptProperties().setProperty('SALES_USERS', JSON.stringify(u)); }
 function salesHex_(b) { return b.map(function (x) { return ('0' + (x & 255).toString(16)).slice(-2); }).join(''); }
 function salesHash_(s) { return salesHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(s || ''), Utilities.Charset.UTF_8)); }
@@ -49,12 +54,6 @@ function salesPass_(pw, salt) {
   return h;
 }
 function salesRandom_() { return (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, ''); }
-function salesCode_() { // 10 easy-to-read characters
-  const set = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', h = salesHash_(salesRandom_());
-  let c = '';
-  for (let i = 0; i < 10; i++) c += set[parseInt(h.substr(i * 2, 2), 16) % 32];
-  return c;
-}
 function salesUser_(v) { return String(v || '').trim().toLowerCase().slice(0, 30); }
 function salesTries_(u, failed) { // 6 wrong tries locks that username for 15 minutes
   const c = CacheService.getScriptCache(), k = 'try_' + salesHash_(u), n = Number(c.get(k) || 0);
@@ -66,7 +65,8 @@ function salesOpen_(u, user) {
   Object.keys(all).forEach(function (k) { if (k.indexOf('S_') === 0 && JSON.parse(all[k]).exp < now) p.deleteProperty(k); });
   const token = salesRandom_();
   p.setProperty('S_' + salesHash_(token), JSON.stringify({ u: u, exp: now + 30 * SALES_DAY }));
-  return { ok: true, token: token, me: { user: u, name: user.name, role: user.role } };
+  p.setProperty('L_' + u, String(now)); // last sign-in, shown to the master login
+  return { ok: true, token: token, me: oneMe_(u, user) };
 }
 function salesLogin_(d) {
   const u = salesUser_(d.user), user = salesUsers_()[u];
@@ -77,27 +77,9 @@ function salesLogin_(d) {
   }
   return salesOpen_(u, user);
 }
-function salesSetPassword_(d) {
-  const lock = LockService.getScriptLock(); lock.waitLock(15000);
-  try {
-    const u = salesUser_(d.user), users = salesUsers_(), user = users[u], pw = String(d.password || '').slice(0, 200);
-    if (salesTries_(u)) return { ok: false, error: 'locked' };
-    const code = String(d.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (!user || !user.active || !user.code || user.codeExp < Date.now() || salesHash_(u + ':' + code) !== user.code) {
-      salesTries_(u, true);
-      return { ok: false, error: 'badcode' };
-    }
-    if (pw.length < 8) return { ok: false, error: 'short' };
-    user.salt = salesRandom_(); user.hash = salesPass_(pw, user.salt);
-    delete user.code; delete user.codeExp;
-    salesPutUsers_(users);
-    salesEndSessions_(u);
-    return salesOpen_(u, user);
-  } finally { lock.releaseLock(); }
-}
-function salesEndSessions_(u) {
+function salesEndSessions_(u, keep) { // keep: the device being used to make the change
   const p = PropertiesService.getScriptProperties(), all = p.getProperties();
-  Object.keys(all).forEach(function (k) { if (k.indexOf('S_') === 0 && JSON.parse(all[k]).u === u) p.deleteProperty(k); });
+  Object.keys(all).forEach(function (k) { if (k.indexOf('S_') === 0 && k !== 'S_' + keep && JSON.parse(all[k]).u === u) p.deleteProperty(k); });
 }
 function salesAuth_(token) {
   if (!token || String(token).length !== 64) return null;
@@ -105,33 +87,27 @@ function salesAuth_(token) {
   if (!raw) return null;
   const s = JSON.parse(raw), user = salesUsers_()[s.u];
   if (s.exp < Date.now() || !user || !user.active) return null;
-  return { user: s.u, name: user.name, role: user.role };
+  return oneMe_(s.u, user);
 }
 /* ---------- business dashboard ----------
    The dashboard has its own script and sheet. This gives a signed pass that works once, within two minutes.
    BIZ_KEY is the same random text in the Script Properties of both scripts. */
-function onePass_(me, d) {
-  if (me.role !== 'Admin' && me.role !== 'Director') return { ok: false, error: 'notallowed' };
+function onePass_(me) {
   const key = PropertiesService.getScriptProperties().getProperty('BIZ_KEY');
   if (!key) return { ok: false, error: 'bizoff' };
-  let open = 0;
-  if (d.password != null) { // the money pages ask for the password again
-    const user = salesUsers_()[me.user];
-    if (salesTries_(me.user)) return { ok: false, error: 'locked' };
-    if (!user.hash || salesPass_(String(d.password).slice(0, 200), user.salt) !== user.hash) { salesTries_(me.user, true); return { ok: false, error: 'wrongpass' }; }
-    open = 1;
-  }
-  const body = Utilities.base64EncodeWebSafe(JSON.stringify({ u: me.user, r: me.role, b: open, e: Date.now() + 120000, n: salesRandom_() }), Utilities.Charset.UTF_8);
+  // The dashboard learns who may open what: the master login carries everyone, others only themselves.
+  const users = salesUsers_(), t = {};
+  Object.keys(users).forEach(function (u) {
+    if (me.role === 'Admin' || u === me.user) t[u] = { n: users[u].name, a: oneAccess_(users[u]).filter(function (k) { return ONE_BIZ.indexOf(k) >= 0; }), on: users[u].active ? 1 : 0, m: users[u].role === 'Admin' ? 1 : 0 };
+  });
+  const body = Utilities.base64EncodeWebSafe(JSON.stringify({ u: me.user, t: t, e: Date.now() + 120000, n: salesRandom_() }), Utilities.Charset.UTF_8);
   return { ok: true, pass: body + '.' + salesHex_(Utilities.computeHmacSha256Signature(body, key, Utilities.Charset.UTF_8)) };
 }
 function salesTeam_() {
-  const users = salesUsers_();
-  return Object.keys(users).map(function (u) { const x = users[u]; return { user: u, name: x.name, role: x.role, active: !!x.active, ready: !!x.hash }; });
+  const users = salesUsers_(), all = PropertiesService.getScriptProperties().getProperties();
+  return Object.keys(users).map(function (u) { const x = users[u]; return { user: u, name: x.name, admin: x.role === 'Admin', access: oneAccess_(x), active: !!x.active, ready: !!x.hash, last: Number(all['L_' + u] || 0) }; });
 }
-// There is one master login. Nobody can be made Admin from the app.
-function oneGivable_(role) { return role !== 'Admin' && ONE_ROLES.indexOf(role) >= 0; }
-function oneListed_(name, role) { // keeps the sheet's own salesperson dropdown in step
-  if (role !== 'Director' && role !== 'Sales') return true;
+function oneListed_(name) { // keeps the sheet's own salesperson dropdown in step; it has room for five names
   const list = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Setup').getRange('A13:A17');
   const vals = list.getValues().map(function (r) { return String(r[0]); });
   if (vals.indexOf(name) >= 0) return true;
@@ -140,39 +116,35 @@ function oneListed_(name, role) { // keeps the sheet's own salesperson dropdown 
   list.getCell(free + 1, 1).setValue(salesText_(name));
   return true;
 }
+function oneSetPass_(user, pw) { user.salt = salesRandom_(); user.hash = salesPass_(pw, user.salt); delete user.code; delete user.codeExp; }
+// Only the master login comes here. There is one master login: nobody can be made one from the app.
 function salesTeamSave_(me, d) {
   const lock = LockService.getScriptLock(); lock.waitLock(15000);
   try {
-    const u = salesUser_(d.user), users = salesUsers_();
+    const u = salesUser_(d.user), users = salesUsers_(), pw = String(d.password || '').slice(0, 200);
     if (!/^[a-z0-9._-]{3,30}$/.test(u)) return { ok: false, error: 'username' };
-    let code = null;
-    if (d.op === 'add') {
-      const name = clean_(d.name, 40);
-      if (users[u]) return { ok: false, error: 'exists' };
+    if (['add', 'save', 'pass', 'on', 'off'].indexOf(d.op) < 0) return { ok: false, error: 'invalid' };
+    if (d.op === 'add' ? users[u] : !users[u]) return { ok: false, error: d.op === 'add' ? 'exists' : 'nouser' };
+    const access = Array.isArray(d.access) ? ONE_KEYS.filter(function (k) { return d.access.indexOf(k) >= 0; }) : [], name = clean_(d.name, 40);
+    let warn = '';
+    if (d.op === 'add' || d.op === 'save') {
       if (!name) return { ok: false, error: 'name' };
-      if (!oneGivable_(d.role)) return { ok: false, error: 'invalid' };
-      if (!oneListed_(name, d.role)) return { ok: false, error: 'full' };
-      users[u] = { name: name, role: d.role, active: true };
+      if (u !== me.user && !access.length) return { ok: false, error: 'access' };
     }
-    if (!users[u]) return { ok: false, error: 'nouser' };
-    if (d.op === 'role') { // a new access level starts at the person's next sign-in
-      if (u === me.user) return { ok: false, error: 'self' };
-      if (!oneGivable_(d.role)) return { ok: false, error: 'invalid' };
-      if (!oneListed_(users[u].name, d.role)) return { ok: false, error: 'full' };
-      users[u].role = d.role;
-      salesEndSessions_(u);
+    if (d.op === 'add' || d.op === 'pass') { if (pw.length < 8) return { ok: false, error: 'short' }; }
+    if ((d.op === 'on' || d.op === 'off') && u === me.user) return { ok: false, error: 'self' };
+    if (d.op === 'add') users[u] = { role: 'User', active: true };
+    if (d.op === 'add' || d.op === 'save') {
+      users[u].name = name;
+      if (users[u].role !== 'Admin') { users[u].role = 'User'; users[u].access = access; }
+      if (u !== me.user && access.indexOf('leads') >= 0 && !oneListed_(name)) warn = 'full';
     }
-    if (d.op === 'off' || d.op === 'on') {
-      if (u === me.user) return { ok: false, error: 'self' };
-      users[u].active = d.op === 'on';
-      if (d.op === 'off') salesEndSessions_(u);
-    }
-    if (d.op === 'add' || d.op === 'code') {
-      code = salesCode_();
-      users[u].code = salesHash_(u + ':' + code); users[u].codeExp = Date.now() + 7 * SALES_DAY;
-    }
-    salesPutUsers_(users);
-    return { ok: true, code: code, team: salesTeam_() };
+    if (d.op === 'add' || d.op === 'pass') oneSetPass_(users[u], pw);
+    if (d.op === 'on' || d.op === 'off') users[u].active = d.op === 'on';
+    salesPutUsers_(users); // a change of buttons works at once: access is read again on every request
+    if (d.op === 'off' || d.op === 'pass') salesEndSessions_(u, d.op === 'pass' ? salesHash_(d.token) : '');
+    if (d.op === 'pass' || d.op === 'on') CacheService.getScriptCache().remove('try_' + salesHash_(u));
+    return { ok: true, warn: warn, team: salesTeam_() };
   } finally { lock.releaseLock(); }
 }
 
@@ -227,6 +199,8 @@ function salesPeople_() {
 }
 function salesPublic_(l) { const o = Object.assign({}, l); delete o.row; delete o.tab; return o; }
 function salesList_(me) {
+  if (!oneCan_(me, 'leads')) return { ok: true, me: me, statuses: SALES_STATUSES, people: salesPeople_(), now: Date.now(), // Reports only: numbers, no customers
+    leads: salesRead_().map(function (l) { return { source: l.source, at: l.at, status: l.status, person: l.person }; }) };
   const places = onePlaces_();
   return { ok: true, me: me, statuses: SALES_STATUSES, people: salesPeople_(), now: Date.now(),
     leads: salesRead_().map(function (l) { const o = salesPublic_(l); o.place = places[onePhone_(l.phone) || l.key] || null; return o; }) };
@@ -315,7 +289,7 @@ function oneJobSheet_() {
 }
 function oneTechs_() {
   const u = salesUsers_();
-  return Object.keys(u).filter(function (k) { return u[k].role === 'Technician' && u[k].active; }).map(function (k) { return { user: k, name: u[k].name }; });
+  return Object.keys(u).filter(function (k) { return u[k].active && oneAccess_(u[k]).indexOf('myjobs') >= 0; }).map(function (k) { return { user: k, name: u[k].name }; });
 }
 function oneReadJobs_() {
   const sh = oneJobSheet_(), n = sh.getLastRow() - 1, tz = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
@@ -329,20 +303,21 @@ function oneReadJobs_() {
       startAt: String(r[17]), signedBy: String(r[18]), lead: String(r[20]), user: String(r[21]), files: files, assigned: ms(r[23]) };
   }).filter(function (j) { return j.id; });
 }
-function oneMine_(me, j) { return me.role !== 'Technician' || (j.user === me.user && j.status !== 'Cancelled'); }
+function oneMine_(me, j) { return oneCan_(me, 'jobs') || (oneCan_(me, 'myjobs') && j.user === me.user && j.status !== 'Cancelled'); }
 function oneJob_(me, id) { return oneReadJobs_().filter(function (j) { return j.id === String(id) && oneMine_(me, j); })[0]; }
 function onePublicJob_(me, j, places) {
   const o = Object.assign({}, j); delete o.row;
   o.files = j.files.map(function (f) { return { id: f.id, kind: f.kind }; });
   o.place = (places || onePlaces_())[onePhone_(j.phone) || j.lead || j.id] || null;
-  if (me.role === 'Technician') { delete o.lead; delete o.by; }
+  if (!oneCan_(me, 'jobs')) { delete o.lead; delete o.by; }
   return o;
 }
 function oneJobs_(me) {
+  if (!oneCan_(me, 'jobs') && !oneCan_(me, 'myjobs')) return { ok: true, me: me, jobs: [], now: Date.now() };
   const places = onePlaces_(), old = Date.now() - 30 * SALES_DAY;
-  const jobs = oneReadJobs_().filter(function (j) { return oneMine_(me, j) && (me.role !== 'Technician' || !j.finished || j.finished > old); });
+  const jobs = oneReadJobs_().filter(function (j) { return oneMine_(me, j) && (oneCan_(me, 'jobs') || !j.finished || j.finished > old); });
   const out = { ok: true, me: me, jobs: jobs.map(function (j) { return onePublicJob_(me, j, places); }), now: Date.now() };
-  if (me.role !== 'Technician') { out.techs = oneTechs_(); out.types = JOB_TYPES; }
+  if (oneCan_(me, 'jobs')) { out.techs = oneTechs_(); out.types = JOB_TYPES; }
   return out;
 }
 function oneWrite_(row, values) { // values: { column number: value }
@@ -453,7 +428,7 @@ function onePlaceSave_(me, d) {
     let key, name, id;
     if (d.job) { const j = oneJob_(me, d.job); if (!j) return { ok: false, error: 'gone' }; key = onePhone_(j.phone) || j.lead || j.id; name = j.name; id = j.id; }
     else {
-      if (me.role === 'Technician') return { ok: false, error: 'notallowed' };
+      if (!oneCan_(me, 'leads')) return { ok: false, error: 'notallowed' };
       const l = salesRead_().filter(function (x) { return x.key === d.lead; })[0];
       if (!l) return { ok: false, error: 'gone' };
       key = onePhone_(l.phone) || l.key; name = l.name; id = l.key;
@@ -511,14 +486,14 @@ function oneFileRemove_(me, d) {
 
 /* ---------- phone alerts ---------- */
 function oneCheck_(me, d) {
-  const since = Number(d.since) || Date.now(), tech = me.role === 'Technician', items = [];
-  oneReadJobs_().filter(function (j) { return oneMine_(me, j); }).forEach(function (j) {
-    if (tech && j.assigned > since && j.status === 'Assigned') items.push({ at: j.assigned, text: 'New job: ' + j.type + ', ' + j.name + (j.address ? ', ' + j.address : '') });
-    if (!tech && j.finished > since) items.push({ at: j.finished, text: 'Job completed: ' + j.name + ' by ' + j.tech });
+  const since = Number(d.since) || Date.now(), items = [], office = oneCan_(me, 'jobs');
+  if (office || oneCan_(me, 'myjobs')) oneReadJobs_().filter(function (j) { return oneMine_(me, j); }).forEach(function (j) {
+    if (j.user === me.user && j.assigned > since && j.status === 'Assigned') items.push({ at: j.assigned, text: 'New job: ' + j.type + ', ' + j.name + (j.address ? ', ' + j.address : ''), source: 'Job' });
+    if (office && j.finished > since) items.push({ at: j.finished, text: 'Job completed: ' + j.name + ' by ' + j.tech, source: 'Job' });
   });
-  if (!tech) salesRead_().forEach(function (l) { if (l.at > since) items.push({ at: l.at, text: 'New lead: ' + l.name + (l.area || l.city ? ', ' + (l.area || l.city) : '') + ' (' + l.source + ')', name: l.name, area: l.area || l.city, source: l.source }); });
+  if (oneCan_(me, 'leads')) salesRead_().forEach(function (l) { if (l.at > since) items.push({ at: l.at, text: 'New lead: ' + l.name + (l.area || l.city ? ', ' + (l.area || l.city) : '') + ' (' + l.source + ')', name: l.name, area: l.area || l.city, source: l.source }); });
   items.sort(function (a, b) { return a.at - b.at; });
-  return { ok: true, now: Date.now(), leads: items.slice(-10).map(function (i) { return Object.assign({ name: i.text, area: '', source: tech ? 'Job' : 'Lead' }, i); }) };
+  return { ok: true, now: Date.now(), leads: items.slice(-10).map(function (i) { return Object.assign({ name: i.text, area: '' }, i); }) };
 }
 
 // Run once from the editor after an update, so Google can ask for permission to keep job photos.
