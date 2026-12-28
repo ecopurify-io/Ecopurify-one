@@ -1,12 +1,5 @@
-/* The login page's live water and clock, the same as on the business dashboard. */
+/* The login page's live water, the same as on the business dashboard. */
 window.epWater=L=>{
-const ck=document.createElement('div');ck.id='lclock';ck.setAttribute('aria-live','off');ck.innerHTML='<div class="t"></div><div class="d"></div>';L.prepend(ck);
-const DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],MON=['January','February','March','April','May','June','July','August','September','October','November','December'];
-function tick(){if(!L.isConnected)return;const d=new Date();let h=d.getHours();const ap=h<12?'AM':'PM';h=h%12||12;const z=n=>String(n).padStart(2,'0');
- ck.firstChild.innerHTML=`${z(h)}<i>:</i>${z(d.getMinutes())}<i>:</i>${z(d.getSeconds())}<small>${ap}</small>`;
- ck.lastChild.textContent=`${DAYS[d.getDay()]}, ${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}`}
-tick();const iv=setInterval(()=>L.isConnected?tick():clearInterval(iv),1000);
-
 // ---------- login: live water background ----------
 const cv=document.createElement('canvas');cv.id='lbg';cv.setAttribute('aria-hidden','true');L.prepend(cv);
 const g=cv.getContext('2d'),still=matchMedia('(prefers-reduced-motion:reduce)').matches;let W=0,H=0,R=1,B=[],run=0;

@@ -1,8 +1,9 @@
-(() => {
+(async () => {
 'use strict';
+if (window.top !== window.self) return; // never shown inside someone else's page
 const $ = (s, e = document) => e.querySelector(s), app = $('#app');
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const store = { get(k) { try { return JSON.parse(localStorage.getItem('eps_' + k)); } catch { return null; } }, set(k, v) { try { v == null ? localStorage.removeItem('eps_' + k) : localStorage.setItem('eps_' + k, JSON.stringify(v)); } catch {} } };
+const store = await epVault();
 const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I = {
   leads: svg('<path d="M4 6h16M4 12h16M4 18h10"/>'), day: svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
@@ -14,19 +15,20 @@ const I = {
   bell: svg('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>'), biz: svg('<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V4h8v3M3 12h18"/>'), cam: svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/>'), done: svg('<path d="m5 12 5 5 9-10"/>'), plus: svg('<path d="M12 5v14M5 12h14"/>'),
   Facebook: svg('<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M16 8h-1.500A2.500 2.500 0 0 0 12 10.500V21M9 13h6"/>'),
   Instagram: svg('<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17 7h.01"/>'),
+  filt: svg('<path d="M4 6h16M7 12h10M10 18h4"/>'),
   edit: svg('<path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/>'),
   Website: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>')
 };
 const SRC = ['Facebook', 'Instagram', 'Website'], DAY = 864e5, OPEN = ['', 'Not responding', 'Follow-up', 'Interested', 'Survey booked'];
 const ERR = {
-  wrong: 'Username or password is wrong.', locked: 'Too many wrong tries. Wait 15 minutes and try again.',
+  wrong: 'Login or password is wrong.', locked: 'Too many wrong tries. Wait 15 minutes and try again.',
   short: 'Use at least 8 characters for the password.', gone: 'This lead is no longer in the sheet. Refresh the list.', invalid: 'That choice is not allowed.', net: 'No connection. Check your internet and try again.',
   failed: 'The sheet did not answer. Try again in a minute.', notallowed: 'You do not have access to this.', exists: 'That username is already used.', username: 'Username needs 3 or more small letters or numbers, no spaces.',
-  wrongpass: 'Wrong password. Use your EcoPurify One password.', bizoff: 'Business is not connected yet. Tell Abdul Rahim.', name: 'Enter a name.', full: 'Saved, but the salesperson list in the sheet has room for only 5 names, so this name is not in it.', access: 'Turn on at least one button.', self: 'You cannot switch yourself off.', nouser: 'User not found.', notech: 'Choose a technician.', phone: 'Enter a complete phone number.', done: 'This job is already closed.', why: 'Write what the problem is in the notes first.', tds: 'TDS must be a number.',
+  wrongpass: 'Wrong password. Use your EcoPurify One password.', bizoff: 'Business is not connected yet. Tell the office.', name: 'Enter a name.', full: 'Saved, but the salesperson list in the sheet has room for only 5 names, so this name is not in it.', access: 'Turn on at least one button.', self: 'You cannot switch yourself off.', nouser: 'User not found.', notech: 'Choose a technician.', phone: 'Enter a complete phone number.', done: 'This job is already closed.', why: 'Write what the problem is in the notes first.', tds: 'TDS must be a number.',
   photo: 'That picture could not be used. Try another one.', many: 'A job can have up to 8 photos.', gps: 'The location was not exact enough. Go outside or near a window and try again.', gpsoff: 'Location is off or not allowed. Turn it on for this app in your phone settings, then try again.'
 };
 let S = store.get('session'), D = store.get('data') || { leads: [], statuses: [], people: [] }, J = store.get('jobs') || { jobs: [], techs: [], types: [] };
-let page = 'leads', tab = 'All', q = '', fs = '*', fp = '*', range = 'all', busy = false, openKey = null, stamp = store.get('stamp') || 0, team = null, jf = 'open', jt = '*';
+let page = 'leads', tab = 'All', stage = '*', showF = false, q = '', fs = '*', fp = '*', range = 'all', busy = false, openKey = null, stamp = store.get('stamp') || 0, team = null, jf = 'open', jt = '*';
 // The buttons the master login can give each person. The servers check them too.
 const KEYS = [['leads', 'Leads', 'Customers, status and follow-ups'], ['jobs', 'Jobs', 'Give jobs to technicians and see all jobs'], ['reports', 'Reports', 'Lead numbers, without customer details'], ['myjobs', 'My jobs', 'Works as a technician, sees only own jobs'],
   ['biz', 'Business dashboard', 'Bank balance, payments, stock and profit'], ['docs', 'Generate Doc', 'Make quotations, invoices and acknowledgments'], ['records', 'Records', 'All documents made'], ['sales', 'Sales', 'See sales and add them for your approval'], ['activity', 'Activity', 'Totals by person and month'], ['petty', 'Petty cash', 'Only their own petty cash'], ['downloads', 'Downloads', 'Catalogs and company profile']];
@@ -51,7 +53,7 @@ let tt; const toast = m => { const t = $('#toast'); t.textContent = m; t.classLi
 const native = window.EcoSales;
 function tellPhone() { if (!S || !native) return; native.signedIn(S.token, window.API); native.business && native.business(boss() ? window.BIZ_API : ''); }
 function begin(r) { S = { token: r.token, me: r.me }; store.set('session', S); tellPhone(); page = home(); render(); load(true); }
-function signOut() { bizEnd(); S = null; D = { leads: [], statuses: [], people: [] }; J = { jobs: [], techs: [], types: [] }; pics = {}; team = openKey = made = edit = null; askedPhone = false; $('#phs') && $('#phs').remove(); stamp = 0;['session', 'data', 'jobs', 'stamp'].forEach(k => store.set(k, null)); try { Object.keys(localStorage).forEach(k => k.indexOf('eps_draft_') === 0 && localStorage.removeItem(k)); } catch {} native && native.signedOut(); render(); }
+function signOut() { bizEnd(); S = null; D = { leads: [], statuses: [], people: [] }; J = { jobs: [], techs: [], types: [] }; pics = {}; team = openKey = made = edit = null; askedPhone = false; $('#phs') && $('#phs').remove(); stamp = 0;['session', 'data', 'jobs', 'stamp'].forEach(k => store.set(k, null)); store.keys().forEach(k => k.indexOf('draft_') === 0 && store.set(k, null)); native && native.signedOut(); render(); }
 
 function newMe(me) { // access may have been changed since the last look
   const was = JSON.stringify([S.me.role, S.me.access]), first = !S.me.access; S.me = me; store.set('session', S);
@@ -77,7 +79,7 @@ async function load(show) {
   setTimeout(phoneSetup, 1200);
   if (fresh.length) toast(fresh.length === 1 ? fresh[0].t : `${fresh.length} new updates`);
   const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
-  if (!openKey && !typing) render();
+  if (window.epDrag) stale = true; else if (!openKey && !typing) render();
 }
 
 /* ---------- small helpers ---------- */
@@ -92,17 +94,22 @@ const src = s => `<span class="src">${I[s]}${s}</span>`;
 const opts = (list, v, blank) => [['', blank], ...list.map(x => [x, x]), ...(v && !list.includes(v) ? [[v, v]] : [])].map(([k, t]) => `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(t)}</option>`).join('');
 const due = l => l.follow && l.follow <= today() && l.status !== 'Declined' && l.status !== 'Confirmed';
 
+// the way a lead goes: it comes in, someone works on it, the survey is booked, the customer confirms
+const STAGE = [['new', 'New', ['']], ['work', 'Working', ['Not responding', 'Follow-up', 'Interested']], ['survey', 'Survey', ['Survey booked']], ['won', 'Confirmed', ['Confirmed']], ['lost', 'Declined', ['Declined']]];
+const stageOf = l => (STAGE.find(x => x[2].includes(l.status)) || STAGE[1])[0], STEP = { new: 1, work: 2, survey: 3, won: 4, lost: 0 };
+const steps = (l, words) => { const n = STEP[stageOf(l)]; return `<span class="steps${n ? '' : ' no'}${words ? ' words' : ''}" ${words ? '' : 'aria-hidden="true"'}>${['New', 'Working', 'Survey', 'Confirmed'].map((t, i) => `<i class="${i < n ? 'on' : ''}${i === n - 1 ? ' now' : ''}">${words ? t : ''}</i>`).join('')}</span>`; };
 function card(l) {
-  const n = num(l.phone), sub = [place(l), l.product].filter(Boolean).join(' · ');
-  return `<article class="lead${l.status ? '' : ' new'}" data-k="${esc(l.key)}">
-    <button class="open" data-open><span class="row"><span class="nm">${esc(l.name || 'No name')}</span>${src(l.source)}</span>
-      <span class="sub">${esc(sub || 'No area given')}</span><br>
-      <span class="sub">${l.status ? ago(l.at) + ' ago' + (l.person ? ' · ' + esc(l.person) : '') : `<span class="wait">Not contacted, waiting ${ago(l.at)}</span>`}${l.follow ? ` · <span class="${due(l) ? 'wait' : ''}">Follow up ${day(l.follow)}</span>` : ''}</span></button>
-    <div class="act"><select class="st" data-s="${esc(l.status)}" data-quick aria-label="Status for ${esc(l.name)}">${opts(D.statuses, l.status, 'New: set status')}</select>
-    ${n ? `<a href="tel:+${n}" aria-label="Call ${esc(l.name)}">${I.call}</a><a class="wa" href="https://wa.me/${n}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(l.name)}">${I.chat}</a>` : `<span class="off" title="Phone number is incomplete">${I.call}</span><span class="off" title="Phone number is incomplete">${I.chat}</span>`}</div></article>`;
+  const n = num(l.phone), sub = [place(l), l.product].filter(Boolean).join(' · '), fresh = !l.status, late = fresh && Date.now() - l.at > 36e5;
+  const under = [l.person && esc(l.person), l.follow && `<span class="${due(l) ? 'wait' : ''}">Follow up ${l.follow === today() ? 'today' : day(l.follow)}</span>`, !n && '<span class="wait">Number incomplete</span>'].filter(Boolean).join(' · ');
+  return `<article class="lead ld${fresh ? ' new' : ''}" data-k="${esc(l.key)}">
+    <button class="open" data-open><span class="row"><span class="nm">${fresh ? '<em class="nw">New</em>' : ''}${esc(l.name || 'No name')}</span><span class="tm${late ? ' wait' : ''}">${fresh ? 'waiting ' + ago(l.at) : ago(l.at) + ' ago'}</span></span>
+      <span class="sub ln"><span class="si" role="img" aria-label="${esc(l.source)}">${I[l.source] || ''}</span><span>${esc(sub || 'No area given')}</span></span>${under ? `<span class="sub ln">${under}</span>` : ''}${steps(l)}</button>
+    <div class="act"><select class="st" data-s="${esc(l.status)}" data-quick aria-label="Status for ${esc(l.name)}">${opts(D.statuses, l.status, 'Set status')}</select>
+    ${n ? `<a href="tel:+${n}" aria-label="Call ${esc(l.name)}">${I.call}</a><a class="wa" href="https://wa.me/${n}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(l.name)}">${I.chat}</a>` : `<span class="off">${I.call}</span><span class="off">${I.chat}</span>`}</div></article>`;
 }
-const shown = () => D.leads.filter(l => (tab === 'All' || l.source === tab) && (fs === '*' || l.status === fs) && (fp === '*' || l.person === fp) &&
+const match = () => D.leads.filter(l => (tab === 'All' || l.source === tab) && (fs === '*' || l.status === fs) && (fp === '*' || l.person === fp) &&
   (!q || [l.name, l.phone, num(l.phone), l.area, l.city, l.brand, l.product, l.notes].join(' ').toLowerCase().includes(q.toLowerCase().replace(/^0(?=3\d)/, ''))));
+const flow = () => { const L = match(); return `<div class="flow" role="group" aria-label="Lead stages">${STAGE.map(([k, t]) => { const c = L.filter(l => stageOf(l) === k).length; return `<button data-stage="${k}" class="f-${k}${c && k === 'new' ? ' hot' : ''}" aria-pressed="${stage === k}"><b>${c}</b><span>${t}</span></button>`; }).join('')}</div>`; };
 
 /* ---------- pages ---------- */
 const JOPEN = ['Assigned', 'On the way', 'Started', 'Problem'];
@@ -125,10 +132,11 @@ const P = {
       ${body || `<div class="empty"><strong>${!J.loaded ? fail ? 'Jobs could not load' : 'Loading jobs…' : jf === 'open' ? 'No open jobs' : 'No finished jobs yet'}</strong>${!J.loaded ? '' : jf !== 'open' ? '' : isTech() ? 'New jobs will show here by themselves.' : 'Open a lead and tap "Give to technician", or tap the Job button at the top.'}</div>`}`;
   },
   leads() {
-    const count = s => D.leads.filter(l => s === 'All' || l.source === s).length;
-    return `${seg('tab', ['All', ...SRC].map(s => [s, `${s}<b>${count(s)}</b>`]), tab)}<div class="filters"><input id="q" type="search" placeholder="Search name, phone or area" aria-label="Search leads" value="${esc(q)}">
-      <select id="fs" aria-label="Filter by status"><option value="*">All statuses</option><option value=""${fs === '' ? ' selected' : ''}>New</option>${D.statuses.map(s => `<option${fs === s ? ' selected' : ''}>${s}</option>`).join('')}</select>
-      <select id="fp" aria-label="Filter by salesperson"><option value="*">All salespeople</option><option value=""${fp === '' ? ' selected' : ''}>Not assigned</option>${D.people.map(s => `<option${fp === s ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div><div class="list" id="list">${list()}</div>`;
+    const set = [tab !== 'All', fs !== '*', fp !== '*'].filter(Boolean).length;
+    return `<div id="flow">${flow()}</div><div class="find"><input id="q" type="search" placeholder="Search name, phone or area" aria-label="Search leads" value="${esc(q)}"><button type="button" data-filt aria-expanded="${showF}" class="${set ? 'on' : ''}">${I.filt}Filter${set ? ` (${set})` : ''}</button></div>
+      ${showF ? `<div class="filters lf"><select id="fo" aria-label="Filter by source"><option value="All">All sources</option>${SRC.map(x => `<option${tab === x ? ' selected' : ''}>${x}</option>`).join('')}</select>
+      <select id="fs" aria-label="Filter by status"><option value="*">All statuses</option><option value=""${fs === '' ? ' selected' : ''}>New</option>${D.statuses.map(x => `<option${fs === x ? ' selected' : ''}>${x}</option>`).join('')}</select>
+      <select id="fp" aria-label="Filter by salesperson"><option value="*">All salespeople</option><option value=""${fp === '' ? ' selected' : ''}>Not assigned</option>${D.people.map(x => `<option${fp === x ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>${set ? '<button type="button" class="btn" data-clear>Clear filters</button>' : ''}</div>` : ''}<div id="list">${list()}</div>`;
   },
   day() {
     const a = D.leads.filter(l => !l.status), b = D.leads.filter(due).sort((x, y) => x.follow < y.follow ? -1 : 1), c = D.leads.filter(l => l.follow > today() && OPEN.includes(l.status)).sort((x, y) => x.follow < y.follow ? -1 : 1);
@@ -194,11 +202,16 @@ document.addEventListener('click', e => {
   else if ('geo' in t.dataset) { t.disabled = true; navigator.geolocation.getCurrentPosition(() => { store.set('geo', 1); geoBad = false; phonePaint(); }, x => { if (x.code === 1) geoBad = true; else { store.set('geo', 1); geoBad = false; } phonePaint(); }, { enableHighAccuracy: false, timeout: 20000, maximumAge: 600000 }); }
 });
 function list() {
-  const L = shown();
-  if (L.length) return L.map(card).join('');
+  const L = match().filter(l => stage === '*' || stageOf(l) === stage);
+  const g = (t, x, c = '') => x.length ? `<h2 class="gh ${c}">${t}<b>${x.length}</b></h2><div class="list">${x.map(card).join('')}</div>` : '';
+  if (L.length) { // new leads always come first, the newest at the top
+    const isNew = L.filter(l => !l.status), call = L.filter(l => l.status && due(l)).sort((a, b) => a.follow < b.follow ? -1 : 1), of = k => L.filter(l => l.status && !due(l) && stageOf(l) === k);
+    return g('New leads', isNew, 'isnew') + g('Follow up now', call, 'late') + g('Working', of('work')) + g('Survey booked', of('survey')) + g('Confirmed', of('won')) + g('Declined', of('lost'));
+  }
   if (!D.loaded) return `<div class="empty"><strong>${fail ? 'Leads could not load' : 'Loading leads…'}</strong>${fail ? 'Tap the refresh button to try again.' : ''}</div>`;
-  return `<div class="empty"><strong>No leads here</strong>${D.leads.length ? 'Try another tab or clear the filters.' : 'New leads will show up by themselves.'}</div>`;
+  return `<div class="empty"><strong>No leads here</strong>${D.leads.length ? stage !== '*' ? 'Tap the same box again to see all leads.' : 'Clear the search or the filters.' : 'New leads will show up by themselves.'}</div>`;
 }
+const relist = () => { $('#list').innerHTML = list(); $('#flow').innerHTML = flow(); };
 function render() {
   if (!S) return login();
   if (page !== 'more' && !(page === 'biz' ? boss() : group().some(g => g[0] === page))) page = home();
@@ -235,23 +248,24 @@ function strip() { const G = group(), c = num2(); if (G.length < 2 || page === '
 function go(p) { openMenu(false); if (p !== 'more') { made = edit = null; } if (p !== page) { page = p; try { history.pushState({ p }, ''); } catch {} } render(); scrollTo(0, 0); if (p === 'more' && isAdmin()) getTeam(); }
 document.addEventListener('click', e => { if (menuOpen && !e.target.closest('#menu') && !e.target.closest('#mb')) openMenu(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && menuOpen) { openMenu(false); $('#mb').focus(); } });
-// swipe between the Leads pages, the same way as in Business
-let sx = 0, sy = 0, sT = 0, sOk = false;
-const sideways = el => { for (let e = el; e && e !== document.body; e = e.parentElement) { if (e.scrollWidth > e.clientWidth + 4 && /(auto|scroll)/.test(getComputedStyle(e).overflowX)) return true; } return false; };
-app.addEventListener('touchstart', e => { sOk = false; if (e.touches.length !== 1 || !S || openKey || !group().some(g => g[0] === page) || !e.target.closest('.page') || e.target.closest('input,select,textarea') || sideways(e.target)) return; sx = e.touches[0].clientX; sy = e.touches[0].clientY; sT = Date.now(); sOk = true; }, { passive: true });
-app.addEventListener('touchend', e => {
-  if (!sOk) return; sOk = false; const p = e.changedTouches[0], dx = p.clientX - sx, dy = p.clientY - sy;
-  if (Math.abs(dx) < 70 || Math.abs(dx) < 2 * Math.abs(dy) || Date.now() - sT > 800) return;
-  const G = group(), n = G[G.findIndex(g => g[0] === page) + (dx < 0 ? 1 : -1)]; if (!n) return; go(n[0]);
-  const m = $('.page'); if (m.animate && !matchMedia('(prefers-reduced-motion:reduce)').matches) m.animate([{ transform: `translateX(${dx < 0 ? 48 : -48}px)`, opacity: .35 }, { transform: 'none', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' });
-}, { passive: true });
+// swipes follow the finger: between the Leads pages, and to the right to close an open lead or job
+const G2 = d => { const G = group(); return G[G.findIndex(g => g[0] === page) + d]; };
+let peek = null, stale = false; const unpeek = () => { if (peek) { peek.remove(); peek = null; } };
+epSwipe(document, {
+  on: t => S && !menuOpen && (openKey ? !!t.closest('.panel') : group().some(g => g[0] === page) && !!t.closest('main.page')),
+  has: d => openKey ? d < 0 : !!G2(d), el: () => openKey ? $('.panel') : $('#app > main.page'),
+  begin(d) { unpeek(); if (openKey || !d) return; const was = page, k = G2(d)[0]; page = k; peek = document.createElement('div'); peek.className = 'peek'; peek.style.top = $('.top').getBoundingClientRect().bottom + 'px'; peek.innerHTML = `<main class="page">${strip()}${P[k]()}</main>`; peek.dataset.d = d; page = was; peek.querySelectorAll('[id]').forEach(e => e.removeAttribute('id')); peek.style.transform = `translate3d(${d * innerWidth}px,0,0)`; app.append(peek); },
+  move(x, W) { if (peek) peek.style.transform = `translate3d(${x + peek.dataset.d * W}px,0,0)`; },
+  go(d) { if (openKey) { const p = $('#lead'); if (p) p.style.visibility = 'hidden'; history.back(); return; } go(G2(d)[0]); },
+  after() { unpeek(); if (stale) { stale = false; if (!openKey) render(); } }
+});
 
 function login(msg = '', u = '') {
   bizBox.classList.add('off'); document.body.classList.remove('inbiz');
-  app.innerHTML = `<div class="login"><form id="login"><img src="logo.png" alt="EcoPurify"><h1>EcoPurify One</h1>
-    <label class="l" for="lu">Username</label><input class="f" id="lu" autocapitalize="none" autocomplete="username" value="${esc(u)}" required>
+  app.innerHTML = `<div class="login"><form id="login"><img src="logo.png" alt="EcoPurify">
+    <label class="l" for="lu">Login</label><input class="f" id="lu" autocapitalize="none" autocomplete="username" value="${esc(u)}" required>
     <label class="l" for="lp">Password</label><input class="f" id="lp" type="password" autocomplete="current-password" required>
-    <p class="err" role="alert">${esc(msg)}</p><button class="btn go w">Sign in</button><p class="sub" style="text-align:center;margin:12px 0">Forgot it? Ask Abdul Rahim for a new password.</p></form></div>`;
+    <p class="err" role="alert">${esc(msg)}</p><button class="btn go w">Sign in</button></form></div>`;
   window.epWater && epWater($('.login'));
   $('#login').onsubmit = async e => {
     e.preventDefault();
@@ -323,12 +337,12 @@ async function save(l, set) {
 const digits = p => num(p) || '-', jobsOf = l => J.jobs.filter(j => j.status !== 'Cancelled' && (j.lead === l.key || digits(j.phone) === num(l.phone))).sort((a, b) => b.created - a.created);
 function openLead(k) {
   const l = find(k); if (!l) return;
-  closeLead(true); openKey = k; if (!history.state || !history.state.lead) history.pushState({ lead: 1 }, '');
-  const n = num(l.phone), el = document.createElement('div'); el.className = 'sheet'; el.id = 'lead';
+  const was = !!openKey; closeLead(true); openKey = k; if (!history.state || !history.state.lead) history.pushState({ lead: 1 }, '');
+  const n = num(l.phone), el = document.createElement('div'); el.className = 'sheet' + (was ? '' : ' in'); el.id = 'lead';
   const info = [['Phone', l.phone], ['Area', l.area], ['City', l.city], ['Wants', l.product], ['Water now', l.brand], ['Source water', l.water], ['Came from', l.source + (l.page ? ' ' + l.page : '')], ['Received', when(l.at)]].filter(x => x[1]);
   el.innerHTML = `<form class="panel" role="dialog" aria-modal="true" aria-label="Lead details"><div class="bar" style="margin-left:-10px"><button type="button" class="icon" id="back" aria-label="Back to the list">${I.back}</button><h2>${esc(l.name || 'No name')}</h2></div>
     ${n ? `<div class="big"><a class="btn go" href="tel:+${n}">${I.call}Call</a><a class="btn wa" href="https://wa.me/${n}" target="_blank" rel="noopener">${I.chat}WhatsApp</a></div>` : '<p class="note">This phone number is incomplete, so this lead cannot be called.</p>'}
-    <dl>${info.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>
+    ${steps(l, true)}<dl>${info.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>
     <div class="big"><a class="btn" href="${esc(mapTo(l))}" target="_blank" rel="noopener">${I.pin}${l.place ? 'Directions' : 'Find area'}</a><button type="button" class="btn" id="gps">${I.pin}${l.place ? 'Fix location' : 'Save location'}</button></div>
     <p class="sub">${l.place ? `Location saved by ${esc(l.place.by)}, ${when(l.place.at)}, exact to about ${l.place.acc} m.` : 'At the customer? Save the location, so anyone can find the place next time.'}</p>
     ${jobsOf(l).map(j => `<button type="button" class="mini" data-j="${esc(j.id)}"><span><b>${esc(j.type)}</b>, ${esc(j.tech)}, ${day(j.date)}${j.tdsBefore !== '' ? `<br>TDS ${j.tdsBefore}${j.tdsAfter !== '' ? ' to ' + j.tdsAfter : ''}` : ''}</span><span class="tag" data-s="${esc(j.status)}">${esc(j.status)}</span></button>`).join('')}
@@ -366,8 +380,8 @@ function openLead(k) {
 const findJob = id => J.jobs.find(j => j.id === id);
 const putJob = j => { J.jobs = findJob(j.id) ? J.jobs.map(x => x.id === j.id ? j : x) : [j, ...J.jobs]; if (j.place) D.leads = D.leads.map(l => l.key === j.lead || (num(l.phone) && num(l.phone) === num(j.phone)) ? { ...l, place: j.place } : l); store.set('jobs', J); };
 function panel(key, label, html) {
-  closeLead(true); openKey = key; if (!history.state || !history.state.lead) history.pushState({ lead: 1 }, '');
-  const el = document.createElement('div'); el.className = 'sheet'; el.id = 'lead'; el.innerHTML = `<form class="panel" role="dialog" aria-modal="true" aria-label="${label}">${html}</form>`;
+  const was = !!openKey; closeLead(true); openKey = key; if (!history.state || !history.state.lead) history.pushState({ lead: 1 }, '');
+  const el = document.createElement('div'); el.className = 'sheet' + (was ? '' : ' in'); el.id = 'lead'; el.innerHTML = `<form class="panel" role="dialog" aria-modal="true" aria-label="${label}">${html}</form>`;
   document.body.append(el); document.body.style.overflow = 'hidden'; $('#back').onclick = () => history.back(); el.onclick = e => { if (e.target === el) history.back(); }; $('#back').focus({ preventScroll: true });
   return el;
 }
@@ -394,7 +408,7 @@ function jobForm({ lead, id, booked, date }) {
   const o = id ? findJob(id) : null, l = lead || {}, v = o || { type: 'Water test', date: date && date >= today() ? date : plus(1), time: '', user: J.techs.length === 1 ? J.techs[0].user : '', name: l.name || '', phone: num(l.phone || '') ? '+' + num(l.phone) : '', address: lead ? place(l) : '', instructions: '' };
   const f = (n, t, x) => `<label class="l" for="${n}">${t}</label>${x}`;
   const el = panel('job:' + (id || 'new'), o ? 'Change job' : 'New job', `${top(o ? 'Change job' : booked ? 'Book the visit' : 'New job')}
-    ${J.techs.length ? '' : `<p class="note">There are no technicians yet. ${isAdmin() ? 'Add one first in People and access, with the "My jobs" button on.' : 'Ask Abdul Rahim to add one.'}</p>`}
+    ${J.techs.length ? '' : `<p class="note">There are no technicians yet. ${isAdmin() ? 'Add one first in People and access, with the "My jobs" button on.' : 'Ask the office to add one.'}</p>`}
     ${f('ju', 'Technician', `<select class="f" id="ju"><option value="">Choose</option>${J.techs.map(t => `<option value="${esc(t.user)}"${t.user === v.user ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>`)}
     ${f('jy', 'Work', `<select class="f" id="jy">${J.types.map(t => `<option${t === v.type ? ' selected' : ''}>${t}</option>`).join('')}</select>`)}
     <div class="big" style="margin:0"><div>${f('jd', 'Date', `<input class="f" type="date" id="jd" value="${v.date}" required>`)}</div><div>${f('jh', 'Time', `<input class="f" type="time" id="jh" value="${v.time}">`)}</div></div>
@@ -486,7 +500,10 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && openKey) history.ba
 app.addEventListener('click', async e => {
   const a = e.target.closest('#tabs a'); if (a) { e.preventDefault(); return goBiz(a.getAttribute('href')); }
   const t = e.target.closest('button'); if (!t) return;
-  if ('job' in t.dataset) openJob(t.closest('.lead').dataset.j);
+  if (t.dataset.stage) { stage = stage === t.dataset.stage ? '*' : t.dataset.stage; relist(); }
+  else if ('filt' in t.dataset) { showF = !showF; render(); }
+  else if ('clear' in t.dataset) { tab = 'All'; fs = fp = '*'; render(); }
+  else if ('job' in t.dataset) openJob(t.closest('.lead').dataset.j);
   else if ('newjob' in t.dataset) jobForm({});
   else if (t.dataset.jf) { jf = t.dataset.jf; render(); }
   else if (t.dataset.tab) { tab = t.dataset.tab; render(); }
@@ -522,11 +539,12 @@ async function saveTeam(o) {
   team = r.team; if (r.warn) toast(ERR[r.warn]); bizAt = 0; bizCount(true); render(); return true; // the count also tells the dashboard about the change
 }
 async function getTeam() { const r = await api('team'); if (r.ok) { team = r.team; if (page === 'more' && !edit && !($('#an') || {}).value && !($('#ap') || {}).value) render(); } }
-app.addEventListener('input', e => { if (e.target.id === 'q') { q = e.target.value; $('#list').innerHTML = list(); } });
+app.addEventListener('input', e => { if (e.target.id === 'q') { q = e.target.value; relist(); } });
 app.addEventListener('change', async e => {
   const t = e.target;
-  if (t.id === 'fs') { fs = t.value; $('#list').innerHTML = list(); }
-  else if (t.id === 'fp') { fp = t.value; $('#list').innerHTML = list(); }
+  if (t.id === 'fs') { fs = t.value; render(); }
+  else if (t.id === 'fp') { fp = t.value; render(); }
+  else if (t.id === 'fo') { tab = t.value; render(); }
   else if (t.id === 'jt') { jt = t.value; render(); }
   else if (t.id === 'range') { range = t.value; render(); }
   else if ('quick' in t.dataset) {
