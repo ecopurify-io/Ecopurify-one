@@ -25,9 +25,10 @@ const ERR = {
   short: 'Use at least 8 characters for the password.', gone: 'This lead is no longer in the sheet. Refresh the list.', invalid: 'That choice is not allowed.', net: 'No connection. Check your internet and try again.',
   failed: 'The sheet did not answer. Try again in a minute.', notallowed: 'You do not have access to this.', exists: 'That username is already used.', username: 'Username needs 3 or more small letters or numbers, no spaces.',
   wrongpass: 'Wrong password. Use your EcoPurify One password.', bizoff: 'Business is not connected yet. Tell the office.', name: 'Enter a name.', full: 'Saved, but the salesperson list in the sheet has room for only 5 names, so this name is not in it.', access: 'Turn on at least one button.', self: 'You cannot switch yourself off.', nouser: 'User not found.', notech: 'Choose a technician.', phone: 'Enter a complete phone number.', done: 'This job is already closed.', product: 'Choose the product.', samephone: 'Another customer already has this phone number.', why: 'Write what the problem is in the notes first.', tds: 'TDS must be a number.',
+  goneorder: 'This order was changed or removed. Refresh the list.', step: 'This order has already moved to another step. Refresh the list.', nodir: 'Choose Arham or Zeeshan.', hasorder: 'This customer already has an open order.', noinv: 'Choose the invoice number.', usedinv: 'That invoice already belongs to another order.', nopay: 'Type the payment received. No payment, no approval.', cnic: 'CNIC must have 13 numbers.', altphone: 'The other phone number is not complete.', address: 'Type the full address.', area: 'Type the area.', city: 'Type the city.',
   photo: 'That picture could not be used. Try another one.', many: 'A job can have up to 8 photos.', gps: 'The location was not exact enough. Go outside or near a window and try again.', gpsoff: 'Location is off or not allowed. Turn it on for this app in your phone settings, then try again.'
 };
-let S = store.get('session'), D = store.get('data') || { leads: [], statuses: [], people: [] }, J = store.get('jobs') || { jobs: [], techs: [], types: [] }, K = store.get('cust') || { list: [], products: [] }, kq = '', kf = 'all';
+let S = store.get('session'), D = store.get('data') || { leads: [], statuses: [], people: [] }, J = store.get('jobs') || { jobs: [], techs: [], types: [] }, K = store.get('cust') || { list: [], products: [] }, kq = '', kf = 'all', O = store.get('orders') || { on: false, list: [], dirs: [] }, of = 'open';
 let page = 'leads', tab = 'All', stage = '*', showF = false, q = '', fs = '*', fp = '*', range = 'all', busy = false, openKey = null, stamp = store.get('stamp') || 0, team = null, jf = 'open', jt = '*';
 // The buttons the master login can give each person. The servers check them too.
 const KEYS = [['leads', 'Leads', 'Customers, status and follow-ups'], ['jobs', 'Jobs', 'Give jobs to technicians and see all jobs'], ['reports', 'Reports', 'Lead numbers, without customer details'], ['myjobs', 'My jobs', 'Works as a technician, sees only own jobs'], ['customers', 'Customers', 'Customer logins, TDS and filter health'],
@@ -36,7 +37,7 @@ const BIZK = KEYS.slice(5).map(k => k[0]), PRESET = { Technician: ['myjobs'], Sa
 const HKEY = h => ({ documents: 'docs', records: 'records', sales: 'sales', activity: 'activity', petty: 'petty', downloads: 'downloads' }[h] || (/^doc-/.test(h) ? 'docs' : 'biz')), FIRST = { biz: 'overview', docs: 'documents' };
 const isAdmin = () => S && S.me.role === 'Admin', can = k => !!S && (isAdmin() ? k !== 'myjobs' : (S.me.access || []).includes(k));
 const isTech = () => S && !can('jobs'), boss = () => S && BIZK.some(can);
-const group = () => GROUP.filter(([k]) => k === 'leads' || k === 'day' ? can('leads') : k === 'jobs' ? can('jobs') || can('myjobs') : k === 'cust' ? can('customers') : can('reports'));
+const group = () => GROUP.filter(([k]) => k === 'leads' || k === 'day' ? can('leads') : k === 'ord' ? O.on && (can('leads') || can('jobs') || can('sales') && can('docs')) : k === 'jobs' ? can('jobs') || can('myjobs') : k === 'cust' ? can('customers') : can('reports'));
 const home = () => isAdmin() ? 'biz' : (group()[0] || [boss() ? 'biz' : 'more'])[0];
 
 async function api(action, body = {}) {
@@ -53,7 +54,7 @@ let tt; const toast = m => { const t = $('#toast'); t.textContent = m; t.classLi
 const native = window.EcoSales, full = !!(native && native.info); // full: the APK that holds its own pages (4.0 and newer)
 function tellPhone() { if (!S || !native) return; native.signedIn(S.token, window.API); native.business && native.business(boss() ? window.BIZ_API : ''); }
 function begin(r) { S = { token: r.token, me: r.me }; store.set('session', S); tellPhone(); page = home(); render(); load(true); }
-function signOut() { bizEnd(); S = null; D = { leads: [], statuses: [], people: [] }; J = { jobs: [], techs: [], types: [] }; K = { list: [], products: [] }; askLogin(null); pics = {}; team = openKey = made = edit = null; askedPhone = false; $('#phs') && $('#phs').remove(); askEnd(); stamp = 0;['session', 'data', 'jobs', 'cust', 'stamp', 'bizdata'].forEach(k => store.set(k, null)); store.keys().forEach(k => k.indexOf('draft_') === 0 && store.set(k, null)); native && native.signedOut(); render(); }
+function signOut() { bizEnd(); S = null; D = { leads: [], statuses: [], people: [] }; J = { jobs: [], techs: [], types: [] }; K = { list: [], products: [] }; O = { on: false, list: [], dirs: [] }; askLogin(null); pics = {}; team = openKey = made = edit = null; askedPhone = false; $('#phs') && $('#phs').remove(); askEnd(); stamp = 0;['session', 'data', 'jobs', 'cust', 'orders', 'stamp', 'bizdata'].forEach(k => store.set(k, null)); store.keys().forEach(k => k.indexOf('draft_') === 0 && store.set(k, null)); native && native.signedOut(); render(); }
 
 function newMe(me) { // access may have been changed since the last look
   const was = JSON.stringify([S.me.role, S.me.access]), first = !S.me.access; S.me = me; store.set('session', S);
@@ -63,14 +64,15 @@ function newMe(me) { // access may have been changed since the last look
 async function load(show) {
   if (!S || busy) return;
   busy = true; $('#ref') && $('#ref').classList.add('spin');
-  const [r, j, k] = await Promise.all([can('leads') || can('reports') ? api('leads') : { ok: true, leads: [] }, api('jobs'), can('customers') ? api('customers') : null]);
+  const [r, j, k, o] = await Promise.all([can('leads') || can('reports') ? api('leads') : { ok: true, leads: [] }, api('jobs'), can('customers') ? api('customers') : null, can('leads') || can('jobs') || can('sales') && can('docs') ? api('orders') : null]);
   busy = false; $('#ref') && $('#ref').classList.remove('spin');
   if (!S) return;
   if (r.error === 'notallowed' && j.ok) { newMe(j.me); render(); return load(show); } // a button was taken away
   if (!r.ok || !j.ok) { if (show) toast(ERR[r.error || j.error] || ERR.failed); if (show) { fail = true; render(); } return; }
   fail = false;
   newMe(j.me);
-  const news = [...j.jobs.filter(x => x.status === 'Assigned' && x.user === S.me.user).map(x => ({ at: x.assigned, t: `New job: ${x.type}, ${x.name}` })), ...r.leads.filter(l => l.key).map(l => ({ at: l.at, t: `New lead: ${l.name}` })), ...(can('jobs') ? j.jobs : []).filter(x => x.finished).map(x => ({ at: x.finished, t: `Job completed: ${x.name}` })), ...(can('jobs') ? j.jobs : []).filter(x => x.status === 'Requested').map(x => ({ at: x.created, t: `Service request: ${x.name}` }))];
+  O = o && o.ok ? { on: true, list: o.orders, dirs: o.dirs } : o && o.error === 'net' ? O : { on: false, list: [], dirs: [] }; store.set('orders', O); if (o && o.ok) setTimeout(flowSync, 0); // off until the sheet's script knows about orders
+  const news = [...O.list.filter(x => myTurn(x)).map(x => ({ at: x.up, t: turnText(x) })), ...j.jobs.filter(x => x.status === 'Assigned' && x.user === S.me.user).map(x => ({ at: x.assigned, t: `New job: ${x.type}, ${x.name}` })), ...r.leads.filter(l => l.key).map(l => ({ at: l.at, t: `New lead: ${l.name}` })), ...(can('jobs') ? j.jobs : []).filter(x => x.finished).map(x => ({ at: x.finished, t: `Job completed: ${x.name}` })), ...(can('jobs') ? j.jobs : []).filter(x => x.status === 'Requested').map(x => ({ at: x.created, t: `Service request: ${x.name}` }))];
   const fresh = stamp ? news.filter(n => n.at > stamp) : [];
   D = { leads: r.leads.sort((a, b) => b.at - a.at), statuses: r.statuses || [], people: r.people || [], loaded: Date.now() };
   J = { jobs: j.jobs, techs: j.techs || [], types: j.types || [], products: j.products || [], loaded: Date.now() };
@@ -257,12 +259,12 @@ let mid = null;
 function center(now, p = page) { const s = $('#app > .strip'); if (!s) { mid = null; return; } if (p === mid && !now) return; mid = p; const o = $(`[data-page="${p}"]`, s); if (o) s.scrollTo({ left: o.offsetLeft - s.clientWidth / 2 + o.clientWidth / 2, behavior: now ? 'auto' : 'smooth' }); }
 
 /* ---------- one header and one menu for everything ---------- */
-const GROUP = [['leads', 'Leads'], ['day', 'To do'], ['jobs', 'Jobs'], ['cust', 'Customers'], ['rep', 'Reports']], TITLE = { cust: 'Customers', leads: 'Leads', day: 'To do', jobs: 'Jobs', rep: 'Reports', more: 'Account' };
+const GROUP = [['leads', 'Leads'], ['day', 'To do'], ['ord', 'Orders'], ['jobs', 'Jobs'], ['cust', 'Customers'], ['rep', 'Reports']], TITLE = { ord: 'Orders', cust: 'Customers', leads: 'Leads', day: 'To do', jobs: 'Jobs', rep: 'Reports', more: 'Account' };
 const FULL = '<a href="#overview" id="tBiz">Business</a><a href="#documents">Generate Doc</a><a href="#records">Records</a><a href="#sales">Sales</a><a href="#activity">Activity</a><a href="#petty">Petty cash</a><a href="#downloads">Downloads</a>';
 let BZ = store.get('bizmenu') || {}, menuOpen = false;
-const num2 = () => ({ day: can('leads') ? D.leads.filter(l => !l.status || due(l)).length : 0, jobs: J.jobs.filter(j => j.status === 'Assigned' && j.user === S.me.user || can('jobs') && (j.status === 'Problem' || j.status === 'Requested')).length, cust: can('customers') ? K.list.filter(c => c.active && c.units.some(u => u.health !== null && u.health <= 10)).length : 0 });
+const num2 = () => ({ day: can('leads') ? D.leads.filter(l => !l.status || due(l)).length : 0, ord: O.on ? O.list.filter(myTurn).length : 0, jobs: J.jobs.filter(j => j.status === 'Assigned' && j.user === S.me.user || can('jobs') && (j.status === 'Problem' || j.status === 'Requested')).length, cust: can('customers') ? K.list.filter(c => c.active && c.units.some(u => u.health !== null && u.health <= 10)).length : 0 });
 function shell() {
-  const c = num2(), all = c.day + c.jobs + c.cust + (boss() ? bizN : 0), bz = page === 'biz', G = group(), inG = G.some(g => g[0] === page), jt = isTech() ? 'My jobs' : 'Jobs';
+  const c = num2(), all = c.day + (c.ord || 0) + c.jobs + c.cust + (boss() ? bizN : 0), bz = page === 'biz', G = group(), inG = G.some(g => g[0] === page), jt = isTech() ? 'My jobs' : 'Jobs';
   const item = (k, t, n) => `<button data-page="${k}"${page === k ? ' class="on" aria-current="page"' : ''}>${t}${n ? ` (${n})` : ''}</button>`;
   const leads = `${can('leads') ? `<button data-page="leads" id="tLead"${inG ? ' class="on"' : ''}>Leads</button>${inG ? `<div class="subs">${G.map(([k, t]) => item(k, k === 'leads' ? 'All leads' : k === 'jobs' ? jt : t, c[k])).join('')}</div>` : ''}` : G.map(([k, t]) => item(k, k === 'jobs' ? jt : t, c[k])).join('')}`, bizs = `${boss() ? `<div id="tabs">${BZ.html || FULL}</div>` : ''}`; // the master login has Business first
   return `<header class="top"><div class="bar"><button id="mb" aria-expanded="${menuOpen}" aria-controls="menu" aria-label="Menu"><i></i><span id="mt">${esc(bz ? BZ.title || 'Business' : page === 'jobs' ? jt : TITLE[page])}</span>${all ? `<b>${all}</b>` : ''}</button>
@@ -353,6 +355,7 @@ window.epOneHost = {
   shown: () => page === 'biz' && !document.hidden,
   count: n => bizBadge(n),
   menu(o) { const j = JSON.stringify(o); if (!S || j === JSON.stringify(BZ)) return; BZ = o; store.set('bizmenu', o); repaint(); },
+  flow(L) { flowB = L.map(b => ({ ...b, phone: num(b.phone || '') })); flowSync(); },
   tap() { if (menuOpen) openMenu(false); },
   account() { go('more'); },
   app: native && native.save ? {
@@ -373,6 +376,7 @@ function askResult(k) {
     askEnd(); const r = await save(find(k) || l, set); if (!r.ok) return;
     toast(`${l.name}: ${set.status}, saved`);
     if (set.status === 'Survey booked' && num(l.phone) && !jobsOf(l).some(j => JOPEN.includes(j.status))) { if (!openKey) render(); return jobForm({ lead: r.lead, booked: true, date: r.lead.follow }); }
+    if (set.status === 'Confirmed' && canSend(l)) { if (!openKey) render(); return sendOrd(l); }
     openKey === k ? openLead(k) : openKey || render();
   };
   el.onclick = e => {
@@ -412,6 +416,7 @@ function openLead(k) {
     <div class="big"><a class="btn" href="${esc(mapTo(l))}" target="_blank" rel="noopener">${I.pin}${l.place ? 'Directions' : 'Find area'}</a><button type="button" class="btn" id="gps">${I.pin}${l.place ? 'Fix location' : 'Save location'}</button></div>
     <p class="sub">${l.place ? `Location saved by ${esc(l.place.by)}, ${when(l.place.at)}, exact to about ${l.place.acc} m.` : 'At the customer? Save the location, so anyone can find the place next time.'}</p>
     ${jobsOf(l).map(j => `<button type="button" class="mini" data-j="${esc(j.id)}"><span><b>${esc(j.type)}</b>, ${esc(j.tech)}, ${day(j.date)}${j.tdsBefore !== '' ? `<br>TDS ${j.tdsBefore}${j.tdsAfter !== '' ? ' to ' + j.tdsAfter : ''}` : ''}</span><span class="tag" data-s="${esc(j.status)}">${esc(j.status)}</span></button>`).join('')}
+    ${ordOf(l) ? `<button type="button" class="mini" id="seeo"><span><b>Order</b> ${esc(ordOf(l).id)}<br>${esc(ordOf(l).dir)}</span><span class="tag" data-s="${esc(ordOf(l).status)}">${esc(ordOf(l).status)}</span></button>` : O.on && n && can('leads') ? `<button type="button" class="btn go w" id="sendo" style="margin-top:12px">Customer said yes: send to ${esc(O.dirs.map(d => first(d.name)).join(' or ') || 'a director')}</button>` : ''}
     ${n ? `<button type="button" class="btn w" id="give" style="margin-top:12px">${I.jobs}Give to technician</button>` : ''}
     <label class="l" for="es">Status</label><select class="st" id="es" data-s="${esc(l.status)}">${opts(D.statuses, l.status, 'New: set status')}</select>
     <label class="l" for="ep">Salesperson</label><select class="f" id="ep">${opts(D.people, l.person, 'Not assigned')}</select>
@@ -423,6 +428,8 @@ function openLead(k) {
   $('.quick', el).onclick = e => { const d = e.target.dataset.d; if (d != null) $('#ef').value = d === '' ? '' : plus(+d); };
   $('#back').onclick = () => history.back();
   $('#gps').onclick = e => saveGps(e.currentTarget, { lead: k }, p => { l.place = p; put({ ...find(k), place: p }); openLead(k); });
+  if ($('#sendo')) $('#sendo').onclick = () => sendOrd(l);
+  if ($('#seeo')) $('#seeo').onclick = () => openOrd(ordOf(l).id);
   if ($('#give')) $('#give').onclick = () => jobForm({ lead: l });
   el.querySelectorAll('.mini').forEach(b => b.onclick = () => openJob(b.dataset.j));
   el.onclick = e => { if (e.target === el) history.back(); };
@@ -434,7 +441,7 @@ function openLead(k) {
     const b = $('#sv'); b.disabled = true; b.textContent = 'Saving…';
     const r = await save({ ...cur, ...l }, set);
     if (openKey !== k) return;
-    if (r.ok) { toast('Saved in the sheet'); if (set.status === 'Survey booked' && n && !jobsOf(l).some(j => JOPEN.includes(j.status))) jobForm({ lead: r.lead, booked: true, date: r.lead.follow }); else history.back(); }
+    if (r.ok) { toast('Saved in the sheet'); if (set.status === 'Survey booked' && n && !jobsOf(l).some(j => JOPEN.includes(j.status))) jobForm({ lead: r.lead, booked: true, date: r.lead.follow }); else if (set.status === 'Confirmed' && canSend(r.lead)) sendOrd(r.lead); else history.back(); }
     else if (r.error === 'changed') openLead(k);
     else { b.disabled = false; b.textContent = 'Save'; }
   };
@@ -490,6 +497,67 @@ function jobForm({ lead, id, booked, date }) {
     if (r.ok) putJob(r.job); if (openKey !== k) return;
     if (r.ok) { toast(`${r.job.id} given to ${r.job.tech}`); history.back(); } else { $('#je').textContent = ERR[r.error] || ERR.failed; b.disabled = false; b.textContent = was; }
   };
+}
+/* ---------- orders: lead, director, approval by ARZ, details, technician ---------- */
+const OSTEP = ['With director', 'Waiting for ARZ', 'Approved', 'Details complete', 'With technician', 'Installed'], first = s => String(s).trim().split(/\s+/)[0] === 'Khawaja' ? String(s).trim().split(/\s+/)[1] : String(s).trim().split(/\s+/)[0];
+const findOrd = id => O.list.find(o => o.id === id), putOrd = o => { O.list = findOrd(o.id) ? O.list.map(x => x.id === o.id ? o : x) : [o, ...O.list]; store.set('orders', O); };
+const ordLive = o => o.status !== 'Cancelled' && o.status !== 'Installed', ordOf = l => O.list.find(o => o.lead === l.key && o.status !== 'Cancelled'), canSend = l => O.on && can('leads') && !!num(l.phone) && !ordOf(l);
+const myTurn = o => o.status === 'With director' ? o.user === S.me.user : o.status === 'Waiting for ARZ' ? isAdmin() : (o.status === 'Approved' || o.status === 'Details complete') && can('jobs') && !can('sales');
+const turnText = o => ({ 'With director': 'New order: ', 'Waiting for ARZ': 'Order to approve: ', Approved: 'Add the details: ', 'Details complete': 'Give to a technician: ' }[o.status] || '') + o.name;
+const now2 = o => ({ 'With director': `${first(o.dir)} makes the invoice and the sale`, 'Waiting for ARZ': 'ARZ checks the payment and approves', Approved: 'Office adds the full details', 'Details complete': 'Office gives it to a technician', 'With technician': `${o.tech || 'Technician'}: ${o.jobStatus || ''}${o.jobDate ? ', ' + day(o.jobDate) : ''}`, Installed: 'Finished', Cancelled: 'Cancelled' }[o.status]);
+const osteps = o => { const n = OSTEP.indexOf(o.status) + 1; return `<span class="steps${n ? '' : ' no'}" style="grid-template-columns:repeat(6,1fr)" aria-hidden="true">${OSTEP.map((t, i) => `<i class="${i < n ? 'on' : ''}${i === n - 1 ? ' now' : ''}"></i>`).join('')}</span>`; };
+const ordCard = o => `<article class="lead ld${myTurn(o) ? ' new' : ''}" data-o="${esc(o.id)}"><button class="open" data-ord><span class="row"><span class="nm">${esc(o.full || o.name)}</span><span class="tag" data-s="${esc(o.status)}">${esc(o.status)}</span></span><span class="sub ln"><span>${esc([o.product, o.area, o.city].filter(Boolean).join(' · ') || o.id)}</span></span><span class="sub ln">${esc(now2(o))}</span>${osteps(o)}</button></article>`;
+P.ord = () => {
+  const L = O.list.filter(o => of === 'open' ? ordLive(o) : !ordLive(o)).sort((a, b) => b.up - a.up), g = (t, x) => x.length ? `<h2 class="gh">${t} (${x.length})</h2><div class="list">${x.map(ordCard).join('')}</div>` : '', mine = L.filter(o => of === 'open' && myTurn(o)), rest = L.filter(o => !mine.includes(o));
+  return `${seg('of', [['open', 'Open'], ['done', 'Finished']], of)}${of === 'open' ? g('Your turn', mine) + OSTEP.map(s => g(s, rest.filter(o => o.status === s))).join('') : L.length ? `<div class="list">${L.map(ordCard).join('')}</div>` : ''}${L.length ? '' : `<div class="empty"><strong>No ${of === 'open' ? 'open' : 'finished'} orders</strong>${of === 'open' ? 'When a customer says yes, open the lead and send it to Arham or Zeeshan.' : ''}</div>`}`;
+};
+async function ordDo(b, body, done) {
+  const t = b.textContent, k = openKey; b.disabled = true; b.textContent = 'Saving…'; const r = await api('order', body);
+  if (r.ok) { putOrd(r.order); if (r.job) putJob(r.job); done(r); } else { const e = $('#oe'); if (e && openKey === k) e.textContent = ERR[r.error] || ERR.failed; else toast(ERR[r.error] || ERR.failed); b.disabled = false; b.textContent = t; if (r.error === 'step' || r.error === 'goneorder') load(); }
+}
+function sendOrd(l) {
+  const el = panel('sendo', 'Send to director', `${top('Customer said yes')}<p class="sub">${esc(l.name)}. Who makes the sale order?</p>
+    <div class="res" style="margin:14px 0">${O.dirs.map(d => `<button type="button" class="btn" data-dir="${esc(d.user)}">${esc(d.name)}</button>`).join('') || '<p class="note">No director has the Sales and Generate Doc buttons yet.</p>'}</div>
+    <label class="l" for="on">What does the customer want?</label><textarea class="f" id="on" maxlength="300" placeholder="Product, price agreed, anything important">${esc(l.product || '')}</textarea><p class="err" role="alert" id="oe"></p><button type="button" class="link" id="later">Not now</button>`);
+  $('#later').onclick = () => history.back();
+  $('form', el).onsubmit = e => e.preventDefault();
+  el.querySelectorAll('[data-dir]').forEach(b => b.onclick = () => ordDo(b, { op: 'send', lead: l.key, user: b.dataset.dir, note: $('#on').value }, async r => { toast('Sent to ' + r.order.dir); const cur = find(l.key); history.back(); if (cur && cur.status !== 'Confirmed') { await save(cur, { status: 'Confirmed' }); openKey || render(); } }));
+}
+function openOrd(id) {
+  const o = findOrd(id); if (!o) return; const n = num(o.phone), own = isAdmin() || o.user === S.me.user, st = o.status, rs = v => 'Rs ' + Math.round(v).toLocaleString('en-US'), fl = (k, t, v, x = '') => `<label class="l" for="d-${k}">${t}</label><input class="f" id="d-${k}" value="${esc(v || '')}" ${x}>`;
+  const office = can('jobs') && (st === 'Approved' || st === 'Details complete'), B = flowB.find(b => o.inv ? b.inv === o.inv : b.phone && b.phone === n);
+  const info = [['Order', o.id], ['Now', now2(o)], ['Sent by', o.by], ['Director', o.dir], ['Invoice', o.inv], ['Product', o.product], ['Total', o.total ? rs(o.total) : ''], ['Payment confirmed', o.paid ? rs(o.paid) : ''], ['Phone', o.phone], ['Other phone', o.alt], ['CNIC', o.cnic], ['Address', o.address], ['Area', o.area], ['City', o.city], ['Details', o.details], ['Note', o.note]].filter(x => x[1]);
+  const el = panel('ord:' + id, 'Order', `${top(esc(o.full || o.name))}<div class="row" style="margin:2px 0 6px"><b>${esc(o.product || 'Order')}</b><span class="tag" data-s="${esc(st)}">${esc(st)}</span></div>${osteps(o)}
+    <div class="big"><a class="btn go" href="tel:+${n}">${I.call}Call</a><a class="btn wa" href="https://wa.me/${n}" target="_blank" rel="noopener">${I.chat}WhatsApp</a></div><dl>${info.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>
+    ${st === 'With director' && own ? `<p class="note">Make the invoice with this same phone number, then add the sale. The order goes to ARZ by itself.</p><button type="button" class="btn go w" id="mk">Make the invoice</button><label class="l" for="oi">Already made? Invoice number</label><input class="f" id="oi" placeholder="EP-INV-…" value="${esc(B ? B.inv : '')}"><button type="button" class="btn w" id="oiv" style="margin-top:8px">Send this invoice to ARZ</button>` : ''}
+    ${st === 'Waiting for ARZ' && isAdmin() ? `<p class="note">${B && B.st === 'ok' ? B.paid > 0 ? 'The sale is recorded with this payment.' : 'The sale is approved, but no payment is recorded yet.' : 'Approve the sale in Business with the payment in bank. This order then moves on by itself.'}</p>${B && B.st === 'ok' ? '' : '<button type="button" class="btn go w" id="bz">Open approvals</button>'}${B && B.st === 'ok' ? `<label class="l" for="op">Payment received in bank, Rs</label><input class="f" id="op" type="number" inputmode="numeric" min="1" value="${B.paid || ''}"><button type="button" class="btn go w" id="ok" style="margin-top:8px">Confirm payment and approve</button>` : ''}<button type="button" class="link" id="bk">Send back to ${esc(first(o.dir))}</button>` : ''}
+    ${office ? `<h3 class="gh">Customer details</h3>${fl('full', 'Full name', o.full || o.name, 'maxlength="80"')}${fl('cnic', 'CNIC', o.cnic, 'inputmode="numeric" maxlength="15" placeholder="13 numbers"')}${fl('phone', 'Phone', o.phone, 'type="tel"')}${fl('alt', 'Other phone', o.alt, 'type="tel" placeholder="If there is one"')}${fl('address', 'Full address', o.address, 'maxlength="200" placeholder="House, street, block"')}${fl('area', 'Area', o.area, 'maxlength="80"')}${fl('city', 'City', o.city || 'Karachi', 'maxlength="60"')}<label class="l" for="d-details">Details for the technician</label><textarea class="f" id="d-details" maxlength="400" placeholder="Floor, water source, best time, landmark">${esc(o.details)}</textarea>
+      <p class="sub">The technician does not see the CNIC.</p><button type="button" class="btn ${st === 'Approved' ? 'go ' : ''}w" id="dt" style="margin-top:8px">Save details</button>` : ''}
+    ${office && st === 'Details complete' ? `<h3 class="gh">Give to a technician</h3><label class="l" for="ou">Technician</label><select class="f" id="ou"><option value="">Choose</option>${J.techs.map(t => `<option value="${esc(t.user)}">${esc(t.name)}</option>`).join('')}</select><div class="big" style="margin:0"><div><label class="l" for="od">Date</label><input class="f" type="date" id="od" value="${plus(1)}"></div><div><label class="l" for="oh">Time</label><input class="f" type="time" id="oh"></div></div><button type="button" class="btn go w" id="as" style="margin-top:10px">Give to technician</button>` : ''}
+    ${o.job && findJob(o.job) ? `<button type="button" class="mini" id="oj"><span><b>Installation</b> ${esc(o.job)}, ${esc(findJob(o.job).tech)}</span><span class="tag" data-s="${esc(findJob(o.job).status)}">${esc(findJob(o.job).status)}</span></button>` : ''}
+    <p class="err" role="alert" id="oe"></p>${own && ['With director', 'Waiting for ARZ', 'Approved', 'Details complete'].includes(st) ? '<button type="button" class="link" id="oc" style="color:var(--red)">Cancel order</button>' : ''}`);
+  $('form', el).onsubmit = e => e.preventDefault(); const on = (i, f) => { const b = $('#' + i, el); if (b) b.onclick = () => f(b); }, again = t => () => { toast(t); openOrd(id); };
+  on('mk', () => { closeLead(true); goBiz('#doc-invoice'); }); on('bz', () => { closeLead(true); goBiz('bell'); });
+  on('oiv', b => ordDo(b, { op: 'sale', id, inv: $('#oi').value.trim().toUpperCase(), product: (B || {}).product, total: (B || {}).total }, again('Sent to ARZ')));
+  on('ok', b => ordDo(b, { op: 'approve', id, paid: $('#op').value }, again('Approved. The office can add the details now.')));
+  on('bk', b => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Tap again to send back'; return; } ordDo(b, { op: 'back', id }, again('Sent back')); });
+  on('dt', b => ordDo(b, { op: 'details', id, set: Object.fromEntries(['full', 'cnic', 'phone', 'alt', 'address', 'area', 'city', 'details'].map(k => [k, $('#d-' + k).value])) }, again('Details saved. Now choose the technician.')));
+  on('as', b => { if (!$('#ou').value) { $('#oe').textContent = ERR.notech; return; } ordDo(b, { op: 'assign', id, set: { user: $('#ou').value, date: $('#od').value, time: $('#oh').value } }, r => again('Given to ' + r.job.tech)()); });
+  on('oj', () => openJob(o.job)); on('oc', b => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Tap again to cancel this order'; return; } ordDo(b, { op: 'cancel', id }, () => { toast('Order cancelled'); history.back(); }); });
+}
+// Business tells this app which sales were sent, approved and paid, so nobody has to enter anything twice.
+let flowB = [], flowing = false;
+async function flowSync() {
+  if (flowing || !S || !O.on || !flowB.length) return; flowing = true; let moved = false;
+  try {
+    for (const o of O.list.slice()) {
+      const n = num(o.phone), own = isAdmin() || o.user === S.me.user, used = i => O.list.some(x => x.id !== o.id && x.inv === i && x.status !== 'Cancelled');
+      let cur = o; const b = flowB.find(x => cur.inv ? x.inv === cur.inv : x.phone && x.phone === n && x.at >= cur.at && !used(x.inv)); if (!b || !own) continue;
+      if (cur.status === 'With director' && b.st !== 'back') { const r = await api('order', { op: 'sale', id: cur.id, inv: b.inv, product: b.product, total: b.total }); if (!r.ok) continue; cur = r.order; putOrd(cur); moved = true; }
+      if (cur.status === 'Waiting for ARZ' && isAdmin() && b.st === 'ok' && b.paid > 0) { const r = await api('order', { op: 'approve', id: cur.id, paid: b.paid }); if (r.ok) { putOrd(r.order); moved = true; toast(`${r.order.name}: approved. The office can add the details.`); } }
+    }
+  } finally { flowing = false; }
+  if (moved && !openKey && page !== 'biz') render(); else if (moved) repaint();
 }
 /* ---------- customers ---------- */
 const APPLINK = 'https://dashboard.ecopurify.io', findCust = id => K.list.find(c => c.id === id);
@@ -630,6 +698,8 @@ app.addEventListener('click', async e => {
   if (t.dataset.stage) { stage = stage === t.dataset.stage ? '*' : t.dataset.stage; relist(); }
   else if ('filt' in t.dataset) { showF = !showF; render(); }
   else if ('clear' in t.dataset) { tab = 'All'; fs = fp = '*'; render(); }
+  else if ('ord' in t.dataset) openOrd(t.closest('.lead').dataset.o);
+  else if (t.dataset.of) { of = t.dataset.of; render(); }
   else if ('job' in t.dataset) openJob(t.closest('.lead').dataset.j);
   else if ('cust' in t.dataset) openCust(t.closest('.lead').dataset.c);
   else if ('newcust' in t.dataset) newCust();
@@ -683,6 +753,7 @@ app.addEventListener('change', async e => {
     const r = await save(l, { status: v });
     if (r.ok) toast(`${l.name}: ${v || 'New'}, saved`);
     if (r.ok && v === 'Survey booked' && num(l.phone) && !openKey && !jobsOf(l).some(j => JOPEN.includes(j.status))) return render(), jobForm({ lead: r.lead, booked: true, date: r.lead.follow });
+    if (r.ok && v === 'Confirmed' && canSend(l) && !openKey) return render(), sendOrd(r.lead);
     if (!openKey) render();
   }
 });

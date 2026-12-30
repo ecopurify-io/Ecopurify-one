@@ -21,6 +21,8 @@ function salesApi_(d) {
     if (a === 'fileAdd') return reply_(oneFileAdd_(me, d));
     if (a === 'fileGet') return reply_(oneFileGet_(me, d));
     if (a === 'fileRemove') return reply_(oneFileRemove_(me, d));
+    if (a === 'orders' && ordAny_(me)) return reply_(ordList_(me));
+    if (a === 'order' && ordAny_(me)) return reply_(ordSave_(me, d));
     // The rest need their own button.
     if (a === 'leads' && (oneCan_(me, 'leads') || oneCan_(me, 'reports'))) return reply_(salesList_(me));
     if (a === 'save' && oneCan_(me, 'leads')) return reply_(salesSave_(me, d));
@@ -510,13 +512,14 @@ function oneCheck_(me, d) {
     if (office && j.finished > since) items.push({ at: j.finished, text: 'Job completed: ' + j.name + ' by ' + j.tech, source: 'Job' });
   });
   if (oneCan_(me, 'leads')) salesRead_().forEach(function (l) { if (l.at > since) items.push({ at: l.at, text: 'New lead: ' + l.name + (l.area || l.city ? ', ' + (l.area || l.city) : '') + ' (' + l.source + ')', name: l.name, area: l.area || l.city, source: l.source }); });
+  ordAlerts_(me, since).forEach(function (i) { items.push(i); });
   items.sort(function (a, b) { return a.at - b.at; });
   return { ok: true, now: Date.now(), leads: items.slice(-10).map(function (i) { return Object.assign({ name: i.text, area: '' }, i); }) };
 }
 
 // Run once from the editor after an update, so Google can ask for permission to keep job photos.
 function oneSetup() {
-  oneJobSheet_(); onePlaceSheet_();
+  oneJobSheet_(); onePlaceSheet_(); ordSheet_();
   const id = oneFolder_(), f = Drive.Files.create({ name: 'test.jpg', parents: [id] }, Utilities.newBlob([1, 2, 3], 'image/jpeg', 'test.jpg'));
   const back = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + f.id + '?alt=media', { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } }).getContent();
   Drive.Files.update({ trashed: true }, f.id);

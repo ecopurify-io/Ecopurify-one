@@ -285,3 +285,5 @@ main.page{min-height:calc(100vh - var(--hh) - var(--st));min-height:calc(100dvh 
 #lclock .d{font:500 15px/1.4 "Open Sans",system-ui,sans-serif;opacity:.95;margin-top:8px;letter-spacing:.4px}
 @media(max-height:620px){#lclock .t{font-size:36px}#lclock .d{font-size:13px;margin-top:3px}.login{gap:12px}}
 @media(max-height:480px){#lclock .t{font-size:24px}#lclock .d{font-size:12px;margin-top:0}.login{gap:6px}}
+
+.tag[data-s="With director"]{background:#bfe0fc;color:#09407c}.tag[data-s="Waiting for ARZ"]{background:#ffe2c6;color:#854000}.tag[data-s=Approved]{background:#c1edd1;color:#07532f}.tag[data-s="Details complete"]{background:#fff2a5;color:#5c4900}.tag[data-s="With technician"]{background:#bfe0fc;color:#09407c}.tag[data-s=Installed]{background:#c1edd1;color:#07532f}
