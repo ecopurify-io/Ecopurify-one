@@ -1,16 +1,24 @@
 // Orders: a confirmed lead goes to a director, he makes the invoice and the sale, the master login approves it against the payment,
 // the office completes the customer's details, and a technician gets the job. Kept in the "Orders" tab of this sheet.
 const ORD_HEAD = ['Order no', 'Created', 'Sent by', 'Status', 'Lead id', 'Customer', 'Phone', 'Director', 'Director login', 'Invoice', 'Product', 'Total', 'Payment confirmed', 'Approved',
-  'Full name', 'CNIC', 'Other phone', 'Address', 'Area', 'City', 'Details', 'Job no', 'Note', 'Updated', 'Details by'];
+  'Full name', 'CNIC', 'Other phone', 'Address', 'Area', 'City', 'Details', 'Job no', 'Note', 'Updated', 'Details by', 'Office login'];
 const ORD = { DIR: 'With director', ARZ: 'Waiting for ARZ', OK: 'Approved', READY: 'Details complete', TECH: 'With technician', DONE: 'Installed', NO: 'Cancelled' };
 
-function ordSheet_() { return oneSheet_('Orders', ORD_HEAD, ['A2:A', 'C2:K', 'O2:W', 'Y2:Y']); }
+function ordSheet_() {
+  const sh = oneSheet_('Orders', ORD_HEAD, ['A2:A', 'C2:K', 'O2:W', 'Y2:Z']);
+  if (sh.getRange(1, 26).getValue() === '') sh.getRange(1, 26).setValue(ORD_HEAD[25]).setFontWeight('bold');
+  return sh;
+}
+function ordOffice_() { // the people a sale can be sent to for the customer's details
+  const u = salesUsers_();
+  return Object.keys(u).filter(function (k) { const a = oneAccess_(u[k]); return u[k].active && u[k].role !== 'Admin' && a.indexOf('jobs') >= 0 && a.indexOf('sales') < 0; }).map(function (k) { return { user: k, name: u[k].name }; });
+}
 function ordRead_() {
   const sh = ordSheet_(), n = sh.getLastRow() - 1; if (n < 1) return [];
   const ms = function (v) { return v instanceof Date ? +v : 0; }, t = String;
   return sh.getRange(2, 1, n, ORD_HEAD.length).getValues().map(function (r, i) {
     return { id: t(r[0]), row: i + 2, at: ms(r[1]), by: t(r[2]), status: t(r[3]), lead: t(r[4]), name: t(r[5]), phone: t(r[6]), dir: t(r[7]), user: t(r[8]), inv: t(r[9]), product: t(r[10]),
-      total: Number(r[11]) || 0, paid: Number(r[12]) || 0, approved: ms(r[13]), full: t(r[14]), cnic: t(r[15]), alt: t(r[16]), address: t(r[17]), area: t(r[18]), city: t(r[19]), details: t(r[20]), job: t(r[21]), note: t(r[22]), up: ms(r[23]), dby: t(r[24]) };
+      total: Number(r[11]) || 0, paid: Number(r[12]) || 0, approved: ms(r[13]), full: t(r[14]), cnic: t(r[15]), alt: t(r[16]), address: t(r[17]), area: t(r[18]), city: t(r[19]), details: t(r[20]), job: t(r[21]), note: t(r[22]), up: ms(r[23]), dby: t(r[24]), office: t(r[25]) };
   }).filter(function (o) { return o.id; });
 }
 function ordNo_(all) { // the date and four random digits, never used twice
@@ -28,13 +36,13 @@ function ordPublic_(me, o, jobs) {
   const p = Object.assign({}, o), j = o.job && jobs.filter(function (x) { return x.id === o.job; })[0], boss = me.role === 'Admin' || o.user === me.user;
   delete p.row;
   if (j && o.status === ORD.TECH) { if (j.status === 'Completed') p.status = ORD.DONE; else if (j.status === 'Cancelled') { p.status = ORD.READY; p.job = ''; } else { p.tech = j.tech; p.jobStatus = j.status; p.jobDate = j.date; } }
-  if (!boss) { delete p.total; delete p.paid; } // money: only the master login and the director whose order it is
+  if (!boss) { delete p.total; delete p.paid; delete p.inv; delete p.note; } // money, the invoice and notes that may hold a price: only the master login and the director whose order it is
   if (me.role !== 'Admin' && !oneCan_(me, 'jobs')) { p.cnic = p.cnic ? 'saved' : ''; }
   return p;
 }
 function ordList_(me) {
   const jobs = oneReadJobs_();
-  return { ok: true, orders: ordRead_().filter(function (o) { return ordMine_(me, o); }).map(function (o) { return ordPublic_(me, o, jobs); }), dirs: ordDirs_() };
+  return { ok: true, orders: ordRead_().filter(function (o) { return ordMine_(me, o); }).map(function (o) { return ordPublic_(me, o, jobs); }), dirs: ordDirs_(), office: me.role === 'Admin' ? ordOffice_() : [] };
 }
 function ordWrite_(row, v) {
   const sh = ordSheet_(); v[24] = new Date();
@@ -63,6 +71,15 @@ function ordSave_(me, d) {
       id = ordNo_(all); name = l.name; to = ORD.DIR + ': ' + dir.name;
       ordSheet_(); const row = ordSheet_().getLastRow() + 1;
       ordWrite_(row, { 1: id, 2: new Date(), 3: me.name, 4: ORD.DIR, 5: l.key, 6: clean_(l.name, 80), 7: '+' + onePhone_(l.phone), 8: dir.name, 9: dir.user, 11: clean_(l.product, 80), 19: clean_(l.area, 80), 20: clean_(l.city, 60), 23: clean_(d.note, 300) });
+    } else if (d.op === 'route') { // the master login sends an approved sale straight to the office
+      if (!admin) return no('notallowed');
+      const s = d.set || {}, key = 'sale:' + String(s.sale || ''), to2 = ordOffice_().filter(function (x) { return x.user === d.user; })[0], dir = ordDirs_().filter(function (x) { return x.name === s.by; })[0];
+      if (!/^sale:[\w-]{1,80}$/.test(key) || !clean_(s.name, 80)) return no('invalid'); if (!to2) return no('nooffice');
+      const inv = /^EP-[A-Z]+-[\w-]{1,30}$/.test(s.inv || '') ? s.inv : '';
+      if (all.some(function (o) { return o.status !== ORD.NO && (o.lead === key || inv && o.inv === inv); })) return no('hasorder');
+      id = ordNo_(all); name = clean_(s.name, 80); to = 'Sent to ' + to2.name + ' for details'; ordSheet_();
+      ordWrite_(ordSheet_().getLastRow() + 1, { 1: id, 2: new Date(), 3: me.name, 4: ORD.OK, 5: key, 6: name, 7: onePhone_(s.phone) ? '+' + onePhone_(s.phone) : '', 8: dir ? dir.name : clean_(s.by, 60), 9: dir ? dir.user : '', 10: inv, 11: clean_(s.product, 80),
+        12: Math.max(0, Number(s.total) || 0), 13: Math.max(0, Number(s.paid) || 0), 14: new Date(), 18: clean_(s.address, 200), 20: clean_(s.city, 60), 26: to2.user });
     } else {
       const o = all.filter(function (x) { return x.id === id && ordMine_(me, x); })[0]; if (!o) return no('goneorder');
       const st = ordPublic_(me, o, jobs).status, own = admin || o.user === me.user; name = o.name; from = st;
@@ -99,7 +116,7 @@ function ordAlerts_(me, since) { // what the phone shows when it is this person'
   ordRead_().forEach(function (o) {
     if (o.up <= since) return;
     if (o.status === ORD.DIR && o.user === me.user) out.push({ at: o.up, text: (o.note && !o.inv && /^Sent back/.test(o.note) ? 'Order sent back: ' : 'New order: ') + o.name, source: 'Job' });
-    if (o.status === ORD.OK && office) out.push({ at: o.up, text: 'Order approved, add the details: ' + o.name, source: 'Job' });
+    if (o.status === ORD.OK && office && (!o.office || o.office === me.user)) out.push({ at: o.up, text: 'Order approved, add the details: ' + o.name, source: 'Job' });
   });
   return out;
 }
