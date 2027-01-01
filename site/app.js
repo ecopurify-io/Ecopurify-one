@@ -262,27 +262,29 @@ function center(now, p = page) { const s = $('#app > .strip'); if (!s) { mid = n
 const GROUP = [['leads', 'Leads'], ['day', 'To do'], ['ord', 'Orders'], ['jobs', 'Jobs'], ['cust', 'Customers'], ['rep', 'Reports']], TITLE = { ord: 'Orders', cust: 'Customers', leads: 'Leads', day: 'To do', jobs: 'Jobs', rep: 'Reports', more: 'Account' };
 const FULL = '<a href="#overview" id="tBiz">Business</a><a href="#documents">Generate Doc</a><a href="#records">Records</a><a href="#sales">Sales</a><a href="#activity">Activity</a><a href="#petty">Petty cash</a><a href="#downloads">Downloads</a>';
 let BZ = store.get('bizmenu') || {}, menuOpen = false;
-const num2 = () => ({ day: can('leads') ? D.leads.filter(l => !l.status || due(l)).length : 0, ord: O.on ? O.list.filter(myTurn).length : 0, jobs: J.jobs.filter(j => j.status === 'Assigned' && j.user === S.me.user || can('jobs') && (j.status === 'Problem' || j.status === 'Requested')).length, cust: can('customers') ? K.list.filter(c => c.active && c.units.some(u => u.health !== null && u.health <= 10)).length : 0 });
+const newLeads = () => can('leads') ? D.leads.filter(l => !l.status).length : 0; // new: nobody has set a status yet
+const num2 = () => ({ leads: newLeads(), day: can('leads') ? D.leads.filter(l => !l.status || due(l)).length : 0, ord: O.on ? O.list.filter(myTurn).length : 0, jobs: J.jobs.filter(j => j.status === 'Assigned' && j.user === S.me.user || can('jobs') && (j.status === 'Problem' || j.status === 'Requested')).length, cust: can('customers') ? K.list.filter(c => c.active && c.units.some(u => u.health !== null && u.health <= 10)).length : 0 });
 function shell() {
   const c = num2(), all = c.day + (c.ord || 0) + c.jobs + c.cust + (boss() ? bizN : 0), bz = page === 'biz', G = group(), inG = G.some(g => g[0] === page), jt = isTech() ? 'My jobs' : 'Jobs';
-  const item = (k, t, n) => `<button data-page="${k}"${page === k ? ' class="on" aria-current="page"' : ''}>${t}${n ? ` (${n})` : ''}</button>`;
-  const leads = `${can('leads') ? `<button data-page="leads" id="tLead"${inG ? ' class="on"' : ''}>Leads</button>${inG ? `<div class="subs">${G.map(([k, t]) => item(k, k === 'leads' ? 'All leads' : k === 'jobs' ? jt : t, c[k])).join('')}</div>` : ''}` : G.map(([k, t]) => item(k, k === 'jobs' ? jt : t, c[k])).join('')}`, bizs = `${boss() ? `<div id="tabs">${BZ.html || FULL}</div>` : ''}`; // the master login has Business first
+  const nb = c.leads ? `<b class="nb">${c.leads} new</b>` : '', item = (k, t, n) => `<button data-page="${k}"${page === k ? ' class="on" aria-current="page"' : ''}>${t}${k === 'leads' ? nb : n ? ` (${n})` : ''}</button>`;
+  const leads = `${can('leads') ? `<button data-page="leads" id="tLead" class="${inG ? 'on' : ''}${c.leads ? ' has' : ''}">Leads${nb}</button>${inG ? `<div class="subs">${G.map(([k, t]) => item(k, k === 'leads' ? 'All leads' : k === 'jobs' ? jt : t, c[k])).join('')}</div>` : ''}` : G.map(([k, t]) => item(k, k === 'jobs' ? jt : t, c[k])).join('')}`, bizs = `${boss() ? `<div id="tabs">${BZ.html || FULL}</div>` : ''}`; // the master login has Business first
   return `<header class="top"><div class="bar"><button id="mb" aria-expanded="${menuOpen}" aria-controls="menu" aria-label="Menu"><i></i><span id="mt">${esc(bz ? BZ.title || 'Business' : page === 'jobs' ? jt : TITLE[page])}</span>${all ? `<b>${all}</b>` : ''}</button>
       <img src="logo.png" alt="EcoPurify"><span class="a">${isAdmin() || can('sales') || can('petty') || can('docs') ? `<button id="bell" class="${bizN ? 'hot' : ''}" data-do="bell" aria-label="${bizN ? bizN + ' waiting for approval' : 'Approvals'}">${I.bell}${bizN ? `<b>${bizN}</b>` : ''}</button>` : ''}${bz ? `${BZ.sale && can('sales') ? '<button class="p" data-do="sale"><s>Add </s>sale</button>' : ''}${BZ.pay ? '<button data-do="pay"><s>Add </s>payment</button>' : ''}` : `${page === 'jobs' && !isTech() ? '<button class="p" data-newjob><s>New </s>job</button>' : ''}<button class="${busy ? 'spin' : ''}" id="ref" aria-label="Refresh">${I.ref}</button>`}</span></div>
     <nav id="menu" aria-label="Pages"${menuOpen ? ' class="open"' : ''}><p id="who">${esc(S.me.name)}${isAdmin() ? ', master access' : ''}</p>
-      ${isAdmin() ? bizs + leads : leads + bizs}${item('more', isAdmin() ? 'People and access' : 'Account')}<button id="out">Log out</button></nav></header>`;
+      <div id="lslot">${leads}</div>${bizs}${item('more', isAdmin() ? 'People and access' : 'Account')}<button id="out">Log out</button></nav></header>`;
 }
 function tidyMenu(root = document) { // outside Business nothing there is marked; the document types show only while making a document
   const t = $('#tabs', root); if (!t) return;
   t.querySelectorAll('a').forEach(a => { const h = a.getAttribute('href').slice(1); if (h === 'lock' || !can(HKEY(h))) a.remove(); });
   if (page !== 'biz') t.querySelectorAll('.on,.son').forEach(e => e.classList.remove('on', 'son'));
-  const sub = $('#sub', t), ds = $('#dsub', t), g = $('a[href="#documents"]', t);
+  const sub = $('#sub', t), tb = $('#tBiz', t), ls = $('#lslot', root); if (tb && ls && !t.contains(ls)) (sub || tb).after(ls); // Leads sits right below Business
+  const ds = $('#dsub', t), g = $('a[href="#documents"]', t);
   if (page !== 'biz' && sub) sub.hidden = true;
   if (ds) ds.hidden = !(page === 'biz' && g && g.classList.contains('on'));
 }
 function repaint() { const h = $('.top'); if (!h || !S) return; const t = $('#menu').scrollTop; const n = document.createElement('div'); n.innerHTML = shell(); tidyMenu(n); morph(h, $('.top', n)); $('#menu').scrollTop = t; }
 function openMenu(o) { menuOpen = o; const m = $('#menu'), b = $('#mb'); if (m) { m.classList.toggle('open', o); b.setAttribute('aria-expanded', o); } }
-function strip() { const G = group(), c = num2(); if (G.length < 2 || page === 'more') return ''; return `<div class="strip" role="navigation" aria-label="Leads pages">${G.map(([k, t]) => `<button data-page="${k}"${page === k ? ' class="on" aria-current="page"' : ''}>${k === 'jobs' && isTech() ? 'My jobs' : t}${c[k] ? `<b>${c[k]}</b>` : ''}</button>`).join('')}</div>`; }
+function strip() { const G = group(), c = num2(); if (G.length < 2 || page === 'more') return ''; return `<div class="strip" role="navigation" aria-label="Leads pages">${G.map(([k, t]) => `<button data-page="${k}"${page === k ? ' class="on" aria-current="page"' : ''}>${k === 'jobs' && isTech() ? 'My jobs' : t}${c[k] ? `<b${k === 'leads' ? ' class="nw"' : ''}>${c[k]}${k === 'leads' ? ' new' : ''}</b>` : ''}</button>`).join('')}</div>`; }
 function go(p) { openMenu(false); if (p !== 'more') { made = edit = null; } if (p !== page) { page = p; try { history.pushState({ p }, ''); } catch {} } render(); scrollTo(0, 0); if (p === 'more' && isAdmin()) getTeam(); }
 document.addEventListener('click', e => { if (menuOpen && !e.target.closest('#menu') && !e.target.closest('#mb')) openMenu(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && menuOpen) { openMenu(false); $('#mb').focus(); } });
