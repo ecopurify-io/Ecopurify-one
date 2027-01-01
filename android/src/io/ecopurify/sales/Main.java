@@ -7,21 +7,20 @@ import android.content.ClipData;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Color;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.MediaStore;
 import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.util.Base64;
 import android.util.Log;
-import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.WindowInsets;
 import android.webkit.*;
-import android.widget.Button;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.widget.Toast;
 import java.io.File;
 
@@ -32,7 +31,7 @@ public class Main extends Activity {
     GeolocationPermissions.Callback geo; String geoOrigin;
     ValueCallback<Uri[]> pick; File shot;
     static long gone; static boolean clean;
-    static boolean open; static long left; View cover; boolean wantLock, asking;
+    static boolean open; static long left; Locked cover; boolean wantLock, asking, due, front;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -108,13 +107,7 @@ public class Main extends Activity {
         }
     }
     @Override protected void onActivityResult(int code, int result, Intent data) {
-        if (code == 4) { answered(); if (result == RESULT_OK) { open = true; uncover(); } return; }
-        if (code == 5) {
-            answered();
-            if (result == RESULT_OK) { Alerts.prefs(this).edit().putBoolean("lock", wantLock).apply(); open = true; say(wantLock ? "The app is now locked with your phone's lock" : "App lock is off"); }
-            if (web != null) web.evaluateJavascript("window.epLockDone&&epLockDone()", null);
-            return;
-        }
+        if (code == 4 || code == 5) { answer(code, result == RESULT_OK); return; }
         if (code != 3 || pick == null) return;
         Uri u = result != RESULT_OK ? null : data != null && data.getData() != null ? data.getData() : shot != null && shot.length() > 0 ? Shots.uri(shot) : null;
         pick.onReceiveValue(u == null ? null : new Uri[]{u});
@@ -147,27 +140,64 @@ public class Main extends Activity {
     /** The answer can arrive before or after onStart, so the time is kept to avoid asking twice. */
     void answered() { asking = false; asked = left = android.os.SystemClock.elapsedRealtime(); }
     boolean secure() { return ((KeyguardManager) getSystemService(KEYGUARD_SERVICE)).isDeviceSecure(); }
-    @SuppressWarnings("deprecation") void ask(int code) {
+    void answer(int code, boolean ok) {
+        answered(); stop = null;
+        if (code == 4) {
+            if (!ok) { if (cover != null) cover.idle(); return; }
+            open = true; if (web != null) web.setVisibility(View.VISIBLE);
+            if (cover != null) cover.done(this::uncover); else uncover();
+            return;
+        }
+        if (ok) { Alerts.prefs(this).edit().putBoolean("lock", wantLock).apply(); open = true; say(wantLock ? "The app is now locked with your phone's lock" : "App lock is off"); }
+        if (web != null) web.evaluateJavascript("window.epLockDone&&epLockDone()", null);
+    }
+    CancellationSignal stop;
+    /** Opens the phone's small fingerprint box over our own page. Older phones, and phones without a fingerprint, use the phone's lock screen. */
+    void ask(int code) {
+        if (asking || isFinishing()) return;
+        if (!secure()) { if (code == 4) { open = true; uncover(); } return; } // the screen lock was removed from the phone
+        if (code == 4 && cover != null) cover.reading();
+        if (Build.VERSION.SDK_INT < 28) { screenLock(code); return; }
+        asking = true;
+        try { box(code); } catch (RuntimeException e) { Log.w("EcoSales", "fingerprint box did not open", e); asking = false; screenLock(code); }
+    }
+    @android.annotation.TargetApi(28) @SuppressWarnings("deprecation") void box(int code) {
+        final CancellationSignal mine = stop = new CancellationSignal();
+        BiometricPrompt.Builder b = new BiometricPrompt.Builder(this).setTitle(code == 4 ? "Unlock EcoPurify One" : "Confirm it is you");
+        if (Build.VERSION.SDK_INT >= 29) b.setConfirmationRequired(false);
+        if (Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+        else b.setNegativeButton("Use phone PIN", getMainExecutor(), (d, w) -> { if (stop == mine) { stop = null; asking = false; screenLock(code); } });
+        b.build().authenticate(mine, getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+            @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) { if (stop == mine) answer(code, true); }
+            @Override public void onAuthenticationFailed() { if (stop == mine && cover != null) cover.wrong(); }
+            @Override public void onAuthenticationError(int e, CharSequence m) {
+                if (stop != mine) return;
+                boolean closed = e == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED || e == BiometricPrompt.BIOMETRIC_ERROR_CANCELED || e == BiometricPrompt.BIOMETRIC_ERROR_TIMEOUT;
+                if (closed || !front) { answer(code, false); if (!front) asked = 0; } // left the app: ask again on return
+                else { stop = null; asking = false; screenLock(code); } // no fingerprint saved, or too many tries
+            }
+        });
+    }
+    @SuppressWarnings("deprecation") void screenLock(int code) {
         if (asking) return;
         Intent i = ((KeyguardManager) getSystemService(KEYGUARD_SERVICE)).createConfirmDeviceCredentialIntent("EcoPurify One", code == 4 ? "Unlock to open the app" : "Confirm it is you");
-        if (i == null) { if (code == 4) { open = true; uncover(); } return; } // the screen lock was removed from the phone
+        if (i == null) { answer(code, false); return; }
         asking = true; startActivityForResult(i, code);
     }
+    /** The Unlock button always works, even if the phone closed its box without telling us. */
+    void again() { CancellationSignal old = stop; stop = null; asking = false; if (old != null) old.cancel(); ask(4); }
     void uncover() { if (cover != null) { frame.removeView(cover); cover = null; } getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE); if (web != null) web.setVisibility(View.VISIBLE); }
     void cover() {
         if (cover != null) return;
         web.setVisibility(View.INVISIBLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); l.setGravity(Gravity.CENTER); l.setBackgroundColor(Color.WHITE); l.setClickable(true);
-        TextView t = new TextView(this); t.setText("EcoPurify One is locked"); t.setTextSize(20); t.setTextColor(0xff2b3142); t.setPadding(0, 0, 0, 40); t.setGravity(Gravity.CENTER);
-        Button b = new Button(this); b.setText("Unlock"); b.setOnClickListener(v -> ask(4));
-        l.addView(t); l.addView(b, new LinearLayout.LayoutParams(-2, -2)); frame.addView(l, new FrameLayout.LayoutParams(-1, -1)); cover = l;
+        cover = new Locked(this, this::again); frame.addView(cover, new FrameLayout.LayoutParams(-1, -1));
     }
     @Override protected void onStart() {
         super.onStart();
         if (!Alerts.prefs(this).getBoolean("lock", false)) return;
         if (open && android.os.SystemClock.elapsedRealtime() - left > 60000 && pick == null && !asking) open = false; // coming back within a minute needs no unlock
-        if (!open) { cover(); if (asked == 0 || android.os.SystemClock.elapsedRealtime() - asked > 3000) ask(4); }
+        if (!open) { cover(); if (asked == 0 || android.os.SystemClock.elapsedRealtime() - asked > 3000) due = true; }
     }
     boolean wantUpdate;
     /** The first time, Android asks once if EcoPurify One may install its own updates. */
@@ -181,9 +211,12 @@ public class Main extends Activity {
         Pages.update(this);
     }
     @Override protected void onResume() {
-        super.onResume();
+        super.onResume(); front = true;
+        if (due) { due = false; frame.postDelayed(() -> { if (front && !open && cover != null) ask(4); }, 150); } // after our page is on screen
         if (wantUpdate) { wantUpdate = false; if (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls()) Pages.update(this); else if (web != null) web.evaluateJavascript("window.epApk&&epApk('Updates are not allowed yet. Tap Update again.',true)", null); }
     }
+    @Override protected void onPause() { super.onPause(); front = false; }
+    @Override protected void onDestroy() { CancellationSignal s = stop; stop = null; if (s != null) s.cancel(); super.onDestroy(); }
     @Override protected void onStop() { super.onStop(); if (!asking) left = android.os.SystemClock.elapsedRealtime(); }
 
     void offline() {
@@ -191,7 +224,7 @@ public class Main extends Activity {
     }
 
     @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); if (web != null) web.saveState(b); }
-    @Override public void onBackPressed() { if (web != null && web.canGoBack()) web.goBack(); else super.onBackPressed(); }
+    @Override public void onBackPressed() { if (cover != null) moveTaskToBack(true); else if (web != null && web.canGoBack()) web.goBack(); else super.onBackPressed(); }
 
     class Bridge {
         /** Version of this APK, of the pages, and a newer APK if there is one. */
